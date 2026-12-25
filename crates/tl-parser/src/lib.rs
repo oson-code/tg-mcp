@@ -526,7 +526,7 @@ mod tests {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../schema/");
         let api = parse(&std::fs::read_to_string(format!("{root}api.tl")).unwrap()).unwrap();
         let mt = parse(&std::fs::read_to_string(format!("{root}mtproto.tl")).unwrap()).unwrap();
-        assert_eq!(api.layer, Some(237));
+        assert_eq!(api.layer, Some(238));
         let ctors = api
             .definitions
             .iter()
@@ -539,7 +539,7 @@ mod tests {
             .count();
         // 1805 incl. the 6 core constructors skipped by the parser (boolFalse, boolTrue, true, vector,
         // error, null).
-        assert_eq!((ctors, funcs), (1799, 917));
+        assert_eq!((ctors, funcs), (1799, 922));
         let mut mismatches = Vec::new();
         for d in api.definitions.iter().chain(&mt.definitions) {
             if d.explicit_id && infer_id(&d.source) != d.id {

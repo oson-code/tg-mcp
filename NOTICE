@@ -26,4 +26,6 @@ Parts of the MTProto client are based on Telethon by Lonami
   SOFTWARE.
 
 schema/api.tl, schema/mtproto.tl, schema/errors.csv and schema/methods.csv are
-from Telethon 1.46.0 (telethon_generator/data), API layer 237.
+from Telethon 1.46.0 (telethon_generator/data), API layer 237. The changes of layer 238
+and five methods that Telethon leaves out were added to schema/api.tl from the schema
+that Telegram publishes with TDLib (td/generate/scheme/telegram_api.tl).
