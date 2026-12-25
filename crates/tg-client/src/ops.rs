@@ -38,6 +38,8 @@ pub struct SendOptions {
     pub noforwards: bool,
     /// `send_as`: the identity to post as.
     pub send_as: Option<enums::InputPeer>,
+    /// `random_id`: Telegram takes a message with the same id only once. A new one when unset.
+    pub random_id: Option<i64>,
 }
 
 impl Default for SendOptions {
@@ -50,6 +52,7 @@ impl Default for SendOptions {
             link_preview: true,
             noforwards: false,
             send_as: None,
+            random_id: None,
         }
     }
 }
@@ -205,7 +208,7 @@ impl<N: Network> Client<N, SessionStore> {
                 "The message cannot be empty unless a file is provided".into(),
             ));
         }
-        let rnd = random_id();
+        let rnd = opts.random_id.unwrap_or_else(random_id);
         let req = functions::messages::SendMessage {
             no_webpage: !opts.link_preview,
             silent: opts.silent,

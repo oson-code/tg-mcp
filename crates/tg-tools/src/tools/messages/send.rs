@@ -1104,6 +1104,7 @@ async fn send_message_inner(
         link_preview: !extras.no_webpage,
         noforwards: extras.noforwards,
         send_as: extras.send_as.clone(),
+        random_id: None,
     };
     match acc
         .client

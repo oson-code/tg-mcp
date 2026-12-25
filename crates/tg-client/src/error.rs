@@ -71,7 +71,8 @@ impl RpcError {
     /// Internal server trouble that is worth retrying after a short pause.
     #[must_use]
     pub fn is_server_error(&self) -> bool {
-        matches!(self.code.unsigned_abs(), 500 | 503)
+        // A message that Telegram has already stays a duplicate however often it is sent.
+        matches!(self.code.unsigned_abs(), 500 | 503) && self.message != "RANDOM_ID_DUPLICATE"
             || matches!(
                 self.class_name,
                 "RpcCallFailError"
