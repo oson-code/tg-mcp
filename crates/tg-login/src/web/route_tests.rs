@@ -2193,3 +2193,37 @@ async fn hosted_apps_cannot_be_given_the_session() {
     let (status, _) = send(&page.app, ask(shared.path())).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn a_server_shares_its_downloads_until_folders_are_chosen() {
+    let page = hosted_page();
+    let cookie = open_page(&page.app).await;
+    let get = || {
+        from_browser(&Method::GET, "/api/state", Some(&cookie))
+            .header("x-setup-token", "")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let save = |folders: Value| {
+        from_browser(&Method::POST, "/api/folders", Some(&cookie))
+            .header("x-setup-token", "")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "folders": folders }).to_string()))
+            .unwrap()
+    };
+    let (_, state) = send(&page.app, get()).await;
+    assert_eq!(state["folders"], json!([]), "no such folder here");
+    let downloads = page.dir.path().join("home").join("Downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let shown = json!([downloads.display().to_string()]);
+    let (_, state) = send(&page.app, get()).await;
+    assert_eq!(state["folders"], shown);
+    // Removing it turns file access off for good.
+    let (status, answer) = send(&page.app, save(json!([]))).await;
+    assert_eq!((status, &answer["folders"]), (StatusCode::OK, &json!([])));
+    let (_, state) = send(&page.app, get()).await;
+    assert_eq!(state["folders"], json!([]));
+    // And it can be added again.
+    let (_, answer) = send(&page.app, save(shown.clone())).await;
+    assert_eq!(answer["folders"], shown);
+}

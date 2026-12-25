@@ -31,9 +31,10 @@ pub use roots::{
     DEFAULT_DOWNLOAD_SUBDIR, EffectiveRoots, ROOTS_REQUEST_TIMEOUT_DEFAULT,
     ROOTS_UNSUPPORTED_ERROR_CODE, RootUriError, RootsConfig, RootsOutcome, RootsStatus,
     coerce_root_uri_to_path, configure_server_roots, decide_effective_roots, dedupe_paths,
-    ensure_allowed_roots, is_roots_unsupported_error, parse_allowed_roots_env, parse_bool_env,
-    recover_bare_root_paths, root_uri_path, roots_error_message, roots_request_timeout,
-    server_roots_fallback_enabled, server_roots_only_enabled,
+    ensure_allowed_roots, hosted_default_root, hosted_roots, is_roots_unsupported_error,
+    parse_allowed_roots_env, parse_bool_env, recover_bare_root_paths, root_uri_path,
+    roots_error_message, roots_request_timeout, server_roots_fallback_enabled,
+    server_roots_only_enabled,
 };
 
 /// A configuration value that must stop start-up. The display text is the message printed

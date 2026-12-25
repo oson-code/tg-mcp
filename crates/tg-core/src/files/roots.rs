@@ -38,6 +38,9 @@ pub enum RootsStatus {
     Error,
     /// The client never answered `roots/list`.
     Timeout,
+    /// A server that apps reach over the internet, with no folders of its own. What the app
+    /// shares is on another computer and is never asked for.
+    HostedNone,
 }
 
 impl RootsStatus {
@@ -53,6 +56,7 @@ impl RootsStatus {
             Self::ServerOnly => "server_only",
             Self::Error => "error",
             Self::Timeout => "timeout",
+            Self::HostedNone => "hosted_none",
         }
     }
 }
@@ -397,6 +401,31 @@ const OPEN_SETUP: &str = "To choose the folders the assistant may read and save 
                           `telegram-mcp-login --web` in a terminal and add them under Folders, \
                           then restart this app.";
 
+/// The roots on a server that apps reach over the internet: its own, whatever an app shares. An
+/// app's folders are on another computer, and taking its word for them would let it name any
+/// folder of the server, the one with the Telegram session included.
+#[must_use]
+pub fn hosted_roots(config: &RootsConfig) -> EffectiveRoots {
+    let roots = config.server_roots.clone();
+    let status = if roots.is_empty() {
+        RootsStatus::HostedNone
+    } else {
+        RootsStatus::ServerOnly
+    };
+    EffectiveRoots { roots, status }
+}
+
+/// The folder a hosted server uses until folders are chosen on its setup page: `Downloads` in
+/// the home folder, when it exists. `chosen` is the value of `TELEGRAM_ALLOWED_ROOTS`; an empty
+/// one means that every folder was removed there.
+#[must_use]
+pub fn hosted_default_root(chosen: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
+    if chosen.is_some() {
+        return None;
+    }
+    Some(home?.join("Downloads")).filter(|p| p.is_dir())
+}
+
 /// The refusal text when no roots are available, by status. The assistant usually passes it
 /// on, so it is written for the person at the keyboard.
 #[must_use]
@@ -415,6 +444,10 @@ pub fn roots_error_message(tool: &str, status: RootsStatus) -> String {
             "{tool} cannot use files: this app did not say which folders it shares. \
              {OPEN_SETUP} (Technical: the client never answered roots/list; \
              TELEGRAM_ROOTS_TIMEOUT_SECONDS sets how long to wait.)"
+        ),
+        RootsStatus::HostedNone => format!(
+            "{tool} cannot use files: file access is turned off on this server. To turn it on, \
+             open the server's setup page and add a folder such as Downloads under Folders."
         ),
         _ => format!(
             "{tool} cannot use files yet: no folders are shared with telegram-mcp. {OPEN_SETUP}"
@@ -540,6 +573,38 @@ mod tests {
         let path = path.display().to_string().replace('\\', "/");
         let slash = if path.starts_with('/') { "" } else { "/" };
         format!("file://{slash}{path}")
+    }
+
+    #[test]
+    fn a_hosted_server_uses_its_own_folders_whatever_an_app_shares() {
+        let (_tmp, root) = tmp_root("Downloads");
+        let config = |server_roots| RootsConfig {
+            server_roots,
+            server_roots_only: false,
+            allow_server_fallback: true,
+            request_timeout: None,
+        };
+        let own = hosted_roots(&config(vec![root.clone()]));
+        assert_eq!(own.roots, [root]);
+        assert_eq!(own.status, RootsStatus::ServerOnly);
+        let none = hosted_roots(&config(Vec::new()));
+        assert_eq!(none.roots, Vec::<PathBuf>::new());
+        let refusal = roots_error_message("download_media", none.status);
+        assert!(refusal.contains("the server's setup page"), "{refusal}");
+        assert!(!refusal.contains("terminal"), "{refusal}");
+    }
+
+    #[test]
+    fn a_hosted_server_starts_with_its_downloads_folder() {
+        let (tmp, root) = tmp_root("Downloads");
+        let home = canonicalize(tmp.path()).unwrap();
+        assert_eq!(hosted_default_root(None, Some(&home)), Some(root));
+        // Folders chosen on the page, or all of them removed there.
+        for chosen in ["/srv/files", ""] {
+            assert_eq!(hosted_default_root(Some(chosen), Some(&home)), None);
+        }
+        assert_eq!(hosted_default_root(None, Some(&home.join("nobody"))), None);
+        assert_eq!(hosted_default_root(None, None), None);
     }
 
     #[test]

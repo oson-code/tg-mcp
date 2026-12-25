@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use tg_core::files::{
     EffectiveRoots, ExtensionAllowlists, RootsConfig, RootsOutcome, apply_file_extension_overrides,
-    configure_server_roots, decide_effective_roots, is_roots_unsupported_error,
-    parse_file_extension_overrides, recover_bare_root_paths, resolve_readable_file_path,
-    resolve_writable_file_path, roots_request_timeout, server_roots_fallback_enabled,
-    server_roots_only_enabled,
+    configure_server_roots, decide_effective_roots, hosted_default_root, hosted_roots,
+    is_roots_unsupported_error, parse_file_extension_overrides, recover_bare_root_paths,
+    resolve_readable_file_path, resolve_writable_file_path, roots_request_timeout,
+    server_roots_fallback_enabled, server_roots_only_enabled,
 };
 use tg_mcp::ToolContext;
 
@@ -20,6 +20,11 @@ use crate::app::App;
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok()
+}
+
+/// Whether apps reach this server over the internet and sign in with the passcode.
+fn hosted() -> bool {
+    tg_mcp::settings::signs_in(env)
 }
 
 /// Server roots: command-line roots, then `TELEGRAM_ALLOWED_ROOTS`, created and resolved.
@@ -31,6 +36,12 @@ pub(crate) fn server_roots() -> &'static Vec<PathBuf> {
             |s| s.allowed_roots,
         );
         let home = tg_core::userdirs::home_dir(env);
+        if hosted() && raw.is_empty() {
+            let chosen = env("TELEGRAM_ALLOWED_ROOTS");
+            return hosted_default_root(chosen.as_deref(), home.as_deref())
+                .into_iter()
+                .collect();
+        }
         configure_server_roots(&raw, None, home.as_deref()).unwrap_or_default()
     })
 }
@@ -65,6 +76,9 @@ fn roots_config() -> RootsConfig {
 #[allow(deprecated)]
 pub(crate) async fn effective_roots(ctx: &ToolContext<App>) -> EffectiveRoots {
     let config = roots_config();
+    if hosted() {
+        return hosted_roots(&config);
+    }
     let Some(peer) = ctx.peer() else {
         return decide_effective_roots(&config, RootsOutcome::NoContext);
     };

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tg_core::files::parse_allowed_roots_env;
+use tg_core::files::{hosted_default_root, parse_allowed_roots_env};
 
 /// The folders, as the server reads them.
 pub(crate) const ROOTS: &str = "TELEGRAM_ALLOWED_ROOTS";
@@ -17,6 +17,18 @@ pub(crate) const FALLBACK: &str = "TELEGRAM_ALLOW_SERVER_ROOTS_FALLBACK";
 /// The saved folders, as written.
 pub(crate) fn saved(vars: &BTreeMap<String, String>) -> Vec<String> {
     parse_allowed_roots_env(vars.get(ROOTS).map(String::as_str))
+}
+
+/// The folders of a server: the saved ones, or the one it uses until any are chosen.
+pub(crate) fn of_server(
+    vars: &BTreeMap<String, String>,
+    get: impl Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let chosen = vars.get(ROOTS).map(String::as_str);
+    match hosted_default_root(chosen, home(&get).as_deref()) {
+        Some(folder) => vec![folder.display().to_string()],
+        None => saved(vars),
+    }
 }
 
 /// A common folder offered on the page.
