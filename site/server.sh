@@ -48,7 +48,8 @@ say "Downloading $bundle"
 fetch "$release/SHA256SUMS" "$tmp/SHA256SUMS" || fail "download failed: $release/SHA256SUMS"
 fetch "$release/$bundle" "$tmp/$bundle" || fail "download failed: $release/$bundle"
 want="$(awk -v f="$bundle" '$2 == f || $2 == "*"f {print $1}' "$tmp/SHA256SUMS")"
-[ -n "$want" ] && [ "$(sha256sum "$tmp/$bundle" | cut -d' ' -f1)" = "$want" ] ||
+[ -n "$want" ] || fail "the latest release has no $bundle; see $guide"
+[ "$(sha256sum "$tmp/$bundle" | cut -d' ' -f1)" = "$want" ] ||
   fail "checksum mismatch for $bundle; nothing was installed"
 tar -xzf "$tmp/$bundle" -C "$tmp"
 
