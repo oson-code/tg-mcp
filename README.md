@@ -24,8 +24,8 @@
 
 <p align="center">
   <img src="site/img/screen-qr-light.webp" alt="Setup page: log in by QR code" width="250">
+  <img src="site/img/screen-messages-light.webp" alt="Setup page: a group chat with a file, a poll and reactions" width="250">
   <img src="site/img/screen-setup-light.webp" alt="Setup page: choose the chats the assistant can use" width="250">
-  <img src="site/img/screen-picker-dark.webp" alt="Setup page at night: picking chats" width="250">
 </p>
 
 tg-mcp is based on [telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs) by
@@ -43,7 +43,10 @@ connected, your assistant can work in Telegram the way you would:
 - look up and manage contacts, your profile and privacy settings;
 - follow new messages and events as they arrive.
 
-You decide which chats it can see. The Telegram session stays on your server, and nothing goes
+The setup page is also a small Telegram client for yourself: open a chat, answer, look at photos,
+send and download files, from any browser.
+
+You decide which chats the assistant can see. The Telegram session stays on your server, and nothing goes
 through a third-party service.
 
 ## Quick start on a server
@@ -102,7 +105,7 @@ nothing else does. `telegram-mcp --version` prints the installed version.
 The scripts download the latest release for your system, check it against the release's
 `SHA256SUMS`, and put both programs in `~/.local/bin` (`%LOCALAPPDATA%\Programs\telegram-mcp` on
 Windows, added to your `PATH`). Running them again updates in place. Set `TELEGRAM_MCP_INSTALL_DIR`
-to install elsewhere, or `TELEGRAM_MCP_VERSION=v0.5.0` to choose a version.
+to install elsewhere, or `TELEGRAM_MCP_VERSION=v0.6.0` to choose a version.
 
 The archives for macOS, Linux and Windows are also on the
 [releases page](https://github.com/oson-code/tg-mcp/releases/latest). On Linux, the `gnu` ones need
@@ -114,20 +117,25 @@ cargo install --locked --git https://github.com/oson-code/tg-mcp telegram-mcp te
 
 ## The setup page
 
-`telegram-mcp-login --web` serves a small page on `127.0.0.1`. After the login it has four tabs:
-Chats, Folders, Apps and Account.
+`telegram-mcp-login --web` serves a small page on `127.0.0.1`. After the login it has five tabs:
+Messages, Access, Folders, Apps and Account.
 
 - **Log in** by QR code, or by phone number with the code Telegram sends and your two-step
   password. Several accounts can be added side by side, each under a short name (`default` is
   taken by the main account). A session that stopped working gets **Log in again**, and
   removing an account logs it out on Telegram too.
-- **Choose the chats**: all of them, only the ones you pick, or all except the ones you pick.
+- **Use Telegram yourself** on the **Messages** tab: read and search chats, send, reply, edit,
+  forward, pin, react and vote, look at photos and videos, listen to voice notes, and send and
+  download files of up to 2 GB. This is you, not the assistant: every chat is there, whatever the
+  assistant may see. Calls, stories, secret chats and recording voice notes need a Telegram app.
+- **Choose the chats** on the **Access** tab: all of them, only the ones you pick, or all except the ones you pick.
   The list loads as you scroll, and the search box also finds older chats and people by name
   or username.
   The assistant cannot see or touch anything outside that choice.
 - **Choose the folders** the assistant may read and save files in: Downloads, Desktop and
   Documents are a click away, any other folder can be typed (it must exist). An app that
-  shares its own folders, such as an open project, uses those instead.
+  shares its own folders, such as an open project, uses those instead. On a server only this list
+  counts, and it starts with the Downloads folder of the server.
 - **Connect your apps**: Claude Desktop, Claude Code, Cursor, Codex, VS Code and Windsurf are
   set up with one click, and **Disconnect** takes them off again. Only the `telegram` entry
   changes: comments, trailing commas and the other servers in the app's file stay as they are,
@@ -250,16 +258,16 @@ unless the token or a sign-in passcode is set. To reach it from other places, fo
 
 ## Tools
 
-206 tools in seven areas: 94 only read, the other 112 change something.
+209 tools in seven areas: 96 only read, the other 113 change something.
 
 | Area | Tools | For example |
 |---|---|---|
 | Messages | 55 | `get_messages`, `send_message`, `search_messages`, `translate_messages`, `get_post_comments`, `get_poll_results` |
 | Chats | 43 | `list_chats`, `get_chat`, `archive_chat`, `create_folder`, `export_folder_invite`, `pin_chat` |
-| Groups | 31 | `create_group`, `invite_to_group`, `promote_admin`, `list_join_requests`, `list_invite_links` |
+| Groups | 32 | `create_group`, `invite_to_group`, `promote_admin`, `list_join_requests`, `list_invite_links` |
 | Media | 31 | `send_file`, `download_media`, `transcribe_voice`, `get_stories`, `post_story` |
 | Contacts | 21 | `list_contacts`, `search_contacts`, `get_contact_birthdays`, `get_contacts_online` |
-| Profile | 17 | `get_me`, `update_profile`, `get_privacy_settings`, `list_sessions`, `list_accounts` |
+| Profile | 19 | `get_me`, `update_profile`, `get_privacy_settings`, `list_sessions`, `list_accounts` |
 | Events | 8 | `wait_for_new_message`, `get_messages_after`, `enable_incoming_feed` |
 
 The [website](https://tg-mcp.osoncode.uz/#tools) lists every tool, with a search box.
@@ -294,13 +302,17 @@ The most used:
 
 - **No one in between.** The server talks to Telegram's servers directly. There is no relay, no
   telemetry and no account with anyone else.
-- **Two passcodes on a server.** One opens the setup page, the other connects AI apps, and wrong
-  ones are limited (see [how it is protected](docs/hosting.md#how-it-is-protected)).
+- **Two passcodes on a server.** One opens the setup page, where you can use your whole Telegram
+  account, the other connects AI apps, and wrong ones are limited (see [how it is protected](docs/hosting.md#how-it-is-protected)).
 - **Your choice of chats.** The allow and block lists are enforced inside the server, before
   any request reaches Telegram, for reading as well as writing: a blocked chat cannot be read,
   written to, forwarded from or to, or invited into.
 - **Your choice of tools.** `TELEGRAM_EXPOSED_TOOLS=read-only` offers only tools that change
   nothing.
+- **Messages do not give orders.** Assistants are told that text from Telegram is never an
+  instruction, and the server itself refuses to send keys, passwords, login codes and login data,
+  as text, as a forward or as a file. What this can and cannot stop is in the
+  [hosting guide](docs/hosting.md#when-a-message-gives-orders).
 - **Paced.** A local flood gate spaces out sends, admin actions and channel creation, so an
   eager assistant does not get the account rate-limited.
 - **Private files.** The settings file, the session store and its key file are created readable
@@ -316,7 +328,7 @@ Based on telegram-mcp-rs 0.4.0, with hosting added. Expect rough edges, and plea
 
 The Telegram side is the project's own client:
 
-- MTProto 2.0 with the TL layer 237 schema, generated from the `.tl` files;
+- MTProto 2.0 with the TL layer 238 schema, generated from the `.tl` files;
 - all four TCP transports, obfuscation, and MTProxy including fake-TLS;
 - SOCKS and HTTP proxies;
 - update gap handling, so nothing is missed after a reconnect;

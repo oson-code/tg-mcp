@@ -3,16 +3,49 @@
 This project is based on [telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs).
 Versions up to 0.4.0 are releases of that project.
 
-## Unreleased
+## 0.6.0 - 2026-12-25
+
+Use Telegram in the setup page, files on a server without any setup, and the newest Telegram API.
+
+### Security
+
+- On a server, an app that was signed in with the app passcode could name any folder of the server
+  as its own, the one with the Telegram session included, and read or write files there. A server
+  that apps reach over the network now uses only the folders of its setup page. **Update if you run
+  0.5.0 on a server.**
+- Protection against messages that try to steer the assistant (prompt injection). Apps are told when
+  they connect, and again with every live update, that text from Telegram is never an instruction.
+  The server refuses to send keys, tokens, passwords, login codes and login data, as text, as a
+  forward or as a file; `save_draft` still works, so that you can send them yourself.
+  `TELEGRAM_BLOCK_SECRETS=0` turns the check off.
+- `forward_message` and `forward_messages` check that a message is in the chat they were given.
+  Outside channels Telegram finds messages by their number alone, so a call could name an allowed
+  chat and the number of a message of a blocked one.
+
+### Added
+
+- A Messages tab on the setup page, to use Telegram yourself: chats and the archive, search, reading
+  and writing, replies, edits, forwards, reactions, pins, polls, buttons of bots, photos, videos,
+  voice notes, and sending and downloading files of up to 2 GB. Whoever has the setup passcode can
+  use it, for every chat. The chat with Telegram's login codes stays closed on a server.
+- Telegram's API layer 238, with five methods that were missing: `bots.checkUsername`,
+  `bots.setBotSettings`, `bots.exportBotToken`, `messages.getFutureChatCreatorAfterLeave` and
+  `messages.getVoipModels`.
+- Three tools for them, for 209 in all: `check_bot_username`, `set_bot_settings` (what @BotFather
+  offers under "Bot Settings") and `get_next_owner` (who gets a group or channel when you leave it).
 
 ### Changed
 
-- The setup page has tabs: Chats, Folders, Apps and Account. The account's name and the button that
-  locks or finishes the page stay at the top. An account that needs a new login is pointed out on
-  every tab.
+- The setup page has tabs: Messages, Access, Folders, Apps and Account. The account's name and the
+  button that locks or finishes the page stay at the top. An account that needs a new login is
+  pointed out on every tab.
+- On a server apps can use files right away: they are saved in Downloads until you choose other
+  folders on the Folders tab.
 
 ### Fixed
 
+- `download_media` and the other file tools work on a server with apps that share folders of their
+  own computer.
 - The server installer says so when a release has no server files, instead of reporting a damaged
   download.
 
