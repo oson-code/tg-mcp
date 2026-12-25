@@ -20,6 +20,7 @@ use tracing_subscriber::EnvFilter;
 mod dotenv;
 mod exposure;
 mod keychain;
+mod watch;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -85,6 +86,9 @@ async fn start_accounts() -> Result<App, String> {
     Ok(App::from_env(accounts, env))
 }
 
+/// Time open requests get to finish once the server is told to stop.
+const LAST_REQUESTS: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Writes a line to stderr. stdout belongs to the MCP protocol on stdio.
 fn report(message: &str) {
     let _ = writeln!(std::io::stderr().lock(), "{message}");
@@ -132,6 +136,7 @@ async fn watch_signals(shutdown: CancellationToken) {
 }
 
 async fn run(settings: Settings) -> ExitCode {
+    let mut watch = watch::Watch::start(env);
     let catalog = match Catalog::embedded() {
         Ok(catalog) => catalog,
         Err(e) => {
@@ -166,6 +171,18 @@ async fn run(settings: Settings) -> ExitCode {
         Ok(app) => app,
         Err(e) => {
             report(&e);
+            // On a new server nobody has logged in yet, and Telegram may be out of reach for a
+            // moment: be started again when the settings change, or after a while.
+            if let Some(watch) = watch.take() {
+                report("Trying again when the settings change, or in a minute.");
+                let shutdown = CancellationToken::new();
+                tokio::spawn(watch_signals(shutdown.clone()));
+                tokio::select! {
+                    () = watch.changed() => {}
+                    () = tokio::time::sleep(watch::RETRY) => {}
+                    () = shutdown.cancelled() => return ExitCode::SUCCESS,
+                }
+            }
             return ExitCode::FAILURE;
         }
     };
@@ -205,13 +222,33 @@ async fn run(settings: Settings) -> ExitCode {
 
     let shutdown = CancellationToken::new();
     tokio::spawn(watch_signals(shutdown.clone()));
-    let outcome = tg_mcp::transport::serve_with_routes(
+    if let Some(watch) = watch.take() {
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            watch.changed().await;
+            tracing::info!("the settings changed; stopping to be started again with them");
+            shutdown.cancel();
+        });
+    }
+    let serving = tg_mcp::transport::serve_with_routes(
         server,
         &settings,
         tg_tools::media_links::router(),
-        shutdown,
-    )
-    .await;
+        shutdown.clone(),
+    );
+    // Serving ends when every open request has: a client that never finishes one must not keep
+    // the server from stopping, and so from being started again.
+    let overdue = async {
+        shutdown.cancelled().await;
+        tokio::time::sleep(LAST_REQUESTS).await;
+    };
+    let outcome = tokio::select! {
+        outcome = serving => outcome,
+        () = overdue => {
+            tracing::warn!("stopping with requests still open");
+            Ok(())
+        }
+    };
     // Disconnect every client, then release the session locks.
     accounts_app.accounts.close().await;
     match outcome {
