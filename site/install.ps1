@@ -1,17 +1,16 @@
 # Installs telegram-mcp and telegram-mcp-login from the latest release on Windows (x64 or ARM64).
 #
-#   irm https://tgmcp.github.io/install.ps1 | iex
+#   irm https://tg-mcp.osoncode.uz/install.ps1 | iex
 #
 # The archive is checked against the release's SHA256SUMS before anything is installed. The
 # programs go to %LOCALAPPDATA%\Programs\telegram-mcp, or to $env:TELEGRAM_MCP_INSTALL_DIR when
 # it is set, and that folder is added to the user's PATH. A version can be pinned with
-# $env:TELEGRAM_MCP_VERSION = 'v0.3.1', as long as that release is still published: only the
-# newest release is kept for download.
+# $env:TELEGRAM_MCP_VERSION = 'v0.5.0'.
 & {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
 
-  $repo = 'IxtiyorXaitov/telegram-mcp-rs'
+  $repo = 'oson-code/tg-mcp'
   # The system's processor, not this PowerShell's: ARM64 Windows also runs x64 PowerShell.
   $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
   if ($arch -ne 'ARM64') {
@@ -26,7 +25,7 @@
   }
   $archive = "telegram-mcp-$target.zip"
   $dir = if ($env:TELEGRAM_MCP_INSTALL_DIR) { $env:TELEGRAM_MCP_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\telegram-mcp' }
-  # '0.3.1' means the tag v0.3.1.
+  # '0.5.0' means the tag v0.5.0.
   $version = $env:TELEGRAM_MCP_VERSION
   if ($version -and -not $version.StartsWith('v')) { $version = "v$version" }
   $latest = "https://github.com/$repo/releases/latest/download"
@@ -42,8 +41,7 @@
       Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sums
     } catch {
       $failure = $_.Exception.Message
-      # Older releases are deleted once a new one is out. If the latest one downloads, the
-      # network is fine and the pinned version is gone.
+      # If the latest release downloads, the network is fine and there is no such version.
       $gone = $false
       if ($version) {
         try {
@@ -52,7 +50,7 @@
         } catch { }
       }
       if ($gone) {
-        throw "$version is no longer available: only the newest release is kept for download. Remove TELEGRAM_MCP_VERSION to install it (https://github.com/$repo/releases/latest)"
+        throw "$version is not available for download. Remove TELEGRAM_MCP_VERSION to install the newest release (https://github.com/$repo/releases/latest)"
       }
       throw "download failed: $base/SHA256SUMS ($failure)"
     }

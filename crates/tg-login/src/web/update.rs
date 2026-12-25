@@ -10,8 +10,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// The latest release of the project.
-pub(crate) const LATEST: &str =
-    "https://api.github.com/repos/IxtiyorXaitov/telegram-mcp-rs/releases/latest";
+pub(crate) const LATEST: &str = "https://api.github.com/repos/oson-code/tg-mcp/releases/latest";
 /// Turns the check off.
 pub(crate) const OPT_OUT: &str = "TELEGRAM_MCP_NO_UPDATE_CHECK";
 /// How long the check may take.
@@ -48,9 +47,9 @@ pub(crate) fn disabled(value: Option<&str>) -> bool {
 /// The install command for this system.
 pub(crate) const fn install_command() -> &'static str {
     if cfg!(windows) {
-        "irm https://tgmcp.github.io/install.ps1 | iex"
+        "irm https://tg-mcp.osoncode.uz/install.ps1 | iex"
     } else {
-        "curl -fsSL https://tgmcp.github.io/install.sh | sh"
+        "curl -fsSL https://tg-mcp.osoncode.uz/install.sh | sh"
     }
 }
 
@@ -148,7 +147,7 @@ mod tests {
         format!("http://{addr}/repos/x/y/releases/latest")
     }
 
-    const RELEASE: &str = r#"{"tag_name": "v9.1.0", "html_url": "https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/tag/v9.1.0", "name": "x"}"#;
+    const RELEASE: &str = r#"{"tag_name": "v9.1.0", "html_url": "https://github.com/oson-code/tg-mcp/releases/tag/v9.1.0", "name": "x"}"#;
 
     #[tokio::test]
     async fn a_newer_release_is_reported() {
@@ -157,7 +156,7 @@ mod tests {
         assert_eq!(update.version, "9.1.0");
         assert_eq!(
             update.url.as_deref(),
-            Some("https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/tag/v9.1.0")
+            Some("https://github.com/oson-code/tg-mcp/releases/tag/v9.1.0")
         );
         assert_eq!(update.command, install_command());
         assert_eq!(check(&url, "9.1.0", TIMEOUT).await, None);

@@ -87,7 +87,7 @@ try {
   throw 'install.ps1 claims to have installed v0.0.1, which was never published'
 } catch {
   Write-Host $_.Exception.Message
-  if ($_.Exception.Message -notlike '*v0.0.1 is no longer available*') { throw }
+  if ($_.Exception.Message -notlike '*v0.0.1 is not available*') { throw }
 }
 Remove-Item Env:TELEGRAM_MCP_VERSION
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

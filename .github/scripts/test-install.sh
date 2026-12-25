@@ -31,6 +31,6 @@ if TELEGRAM_MCP_INSTALL_DIR="$work/old" TELEGRAM_MCP_VERSION=v0.0.1 sh site/inst
   fail "install.sh claims to have installed v0.0.1, which was never published"
 fi
 cat "$work/old.log"
-grep -qF "v0.0.1 is no longer available" "$work/old.log" || fail "no clear message for a version that is not published"
+grep -qF "v0.0.1 is not available" "$work/old.log" || fail "no clear message for a version that is not published"
 [ ! -e "$work/old" ] || fail "install.sh created the install folder for a version it could not download"
 rm -rf "$work"

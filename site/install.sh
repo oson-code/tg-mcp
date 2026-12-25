@@ -1,19 +1,18 @@
 #!/bin/sh
 # Installs telegram-mcp and telegram-mcp-login from the latest release.
 #
-#   curl -fsSL https://tgmcp.github.io/install.sh | sh
+#   curl -fsSL https://tg-mcp.osoncode.uz/install.sh | sh
 #
 # The archive is checked against the release's SHA256SUMS before anything is installed. The
 # programs go to ~/.local/bin, or to $TELEGRAM_MCP_INSTALL_DIR when it is set. A version can be
-# pinned with TELEGRAM_MCP_VERSION=v0.3.1, as long as that release is still published: only the
-# newest release is kept for download.
+# pinned with TELEGRAM_MCP_VERSION=v0.5.0.
 #
 # On Linux the glibc build is used when the system's glibc is at least gnu_glibc (below).
 # Anything else (musl systems such as Alpine, an older glibc, or a C library this script cannot
 # identify) gets the static musl build, which runs on any Linux.
 set -eu
 
-repo="IxtiyorXaitov/telegram-mcp-rs"
+repo="oson-code/tg-mcp"
 dir="${TELEGRAM_MCP_INSTALL_DIR:-$HOME/.local/bin}"
 version="${TELEGRAM_MCP_VERSION:-}"
 # The oldest glibc the *-linux-gnu builds run on. The release builds them on Ubuntu 24.04; CI
@@ -71,7 +70,7 @@ case "$(uname -s)/$(uname -m)" in
   *) fail "no build for $(uname -s) $(uname -m); see https://github.com/$repo#install" ;;
 esac
 
-# "0.3.1" means the tag v0.3.1.
+# "0.5.0" means the tag v0.5.0.
 case "$version" in
   "" | v*) ;;
   *) version="v$version" ;;
@@ -106,10 +105,9 @@ tmp="$(mktemp -d 2>/dev/null || mktemp -d -t telegram-mcp)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 if ! fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS"; then
-  # Older releases are deleted once a new one is out. If the latest one downloads, the network
-  # is fine and the pinned version is gone.
+  # If the latest release downloads, the network is fine and there is no such version.
   if [ -n "$version" ] && fetch "$latest/SHA256SUMS" "$tmp/latest" 2>/dev/null; then
-    fail "$version is no longer available: only the newest release is kept for download. Unset TELEGRAM_MCP_VERSION to install it (https://github.com/$repo/releases/latest)"
+    fail "$version is not available for download. Unset TELEGRAM_MCP_VERSION to install the newest release (https://github.com/$repo/releases/latest)"
   fi
   fail "download failed: $base/SHA256SUMS"
 fi
