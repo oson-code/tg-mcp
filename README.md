@@ -16,6 +16,7 @@
 
 <p align="center">
   <a href="https://tg-mcp.osoncode.uz/">Website</a> ·
+  <a href="https://github.com/oson-code/tg-mcp/releases/latest">Download</a> ·
   <a href="docs/hosting.md">Hosting guide</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -48,14 +49,23 @@ through a third-party service.
 ## Quick start on a server
 
 You need a Linux server with Docker, a domain name that points at it, and an API ID and hash from
-[my.telegram.org](https://my.telegram.org/apps).
+[my.telegram.org](https://my.telegram.org/apps). Then, on the server:
 
 ```sh
-git clone https://github.com/oson-code/tg-mcp.git
+curl -fsSL https://tg-mcp.osoncode.uz/server.sh | sh
+```
+
+It asks for the domain, downloads the ready image, starts everything and prints two passcodes.
+Nothing is compiled. To do the same by hand:
+
+```sh
+curl -fsSL https://github.com/oson-code/tg-mcp/releases/latest/download/tg-mcp-server.tar.gz | tar xz
 cd tg-mcp
 ./deploy/setup.sh tg.example.com     # your domain; prints two passcodes
-docker compose up -d --build
+docker compose up -d
 ```
+
+The image is `ghcr.io/oson-code/tg-mcp`, for amd64 and arm64.
 
 1. Open `https://tg.example.com/`, enter the **setup passcode**, log in to Telegram and choose the
    chats the assistant may use.
@@ -72,21 +82,35 @@ how the server is protected.
 
 ## On your own computer
 
-Without a server, use the ready-made downloads of
-[telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs#install), or build this version:
+Without a server or passcodes, install the two programs and open the setup page:
 
 ```sh
-cargo install --locked --git https://github.com/oson-code/tg-mcp telegram-mcp telegram-mcp-login
+curl -fsSL https://tg-mcp.osoncode.uz/install.sh | sh     # macOS and Linux
+irm https://tg-mcp.osoncode.uz/install.ps1 | iex          # Windows (PowerShell)
 telegram-mcp-login --web
 ```
 
-The setup page opens in your browser. A build of your own has no Telegram application credentials
-in it, so choose **Developer mode** and enter your API ID and hash. Then log in, choose the chats,
-press **Connect** next to your AI apps, and restart them.
+The page opens in your browser. Enter your API ID and hash, log in, choose the chats, press
+**Connect** next to your AI apps, and restart them.
 
 Keep both programs in the same folder: the setup page points your apps at the `telegram-mcp`
 next to it. The video tool (`view_video`) also needs `ffmpeg` and `ffprobe` on the `PATH`;
 nothing else does. `telegram-mcp --version` prints the installed version.
+
+### Install
+
+The scripts download the latest release for your system, check it against the release's
+`SHA256SUMS`, and put both programs in `~/.local/bin` (`%LOCALAPPDATA%\Programs\telegram-mcp` on
+Windows, added to your `PATH`). Running them again updates in place. Set `TELEGRAM_MCP_INSTALL_DIR`
+to install elsewhere, or `TELEGRAM_MCP_VERSION=v0.5.0` to choose a version.
+
+The archives for macOS, Linux and Windows are also on the
+[releases page](https://github.com/oson-code/tg-mcp/releases/latest). On Linux, the `gnu` ones need
+glibc 2.39 or newer; the static `musl` ones run anywhere. To build from source instead:
+
+```sh
+cargo install --locked --git https://github.com/oson-code/tg-mcp telegram-mcp telegram-mcp-login
+```
 
 ## The setup page
 

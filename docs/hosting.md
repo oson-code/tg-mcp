@@ -15,8 +15,7 @@ open the setup page, so it cannot log in to another account or allow itself more
 
 ## What you need
 
-- A Linux server with Docker and its Compose plugin. Building the image takes a few minutes and
-  about 2 GB of memory; running it takes far less.
+- A Linux server (x86_64 or ARM64) with Docker and its Compose plugin.
 - A domain name whose DNS record points at the server, such as `tg.example.com`. Add only an A
   record (IPv4): Docker hides the addresses of IPv6 visitors, so they would share one limit on
   wrong passcodes.
@@ -30,15 +29,24 @@ device, so a server that only your home network or VPN can reach does not work w
 
 ## Set up
 
+With one command, which asks for your domain:
+
 ```sh
-git clone https://github.com/oson-code/tg-mcp.git
-cd tg-mcp
-./deploy/setup.sh tg.example.com
-docker compose up -d --build
+curl -fsSL https://tg-mcp.osoncode.uz/server.sh | sh
 ```
 
-`setup.sh` writes `.env` with two random passcodes and prints them. Keep them in a password
-manager. Then:
+Or step by step, which is all that the command does:
+
+```sh
+curl -fsSL https://github.com/oson-code/tg-mcp/releases/latest/download/tg-mcp-server.tar.gz | tar xz
+cd tg-mcp
+./deploy/setup.sh tg.example.com
+docker compose up -d
+```
+
+Either way you get a `tg-mcp` folder with the Compose file and `.env`, which holds two random
+passcodes that are printed once. Keep them in a password manager. The image,
+`ghcr.io/oson-code/tg-mcp`, is downloaded ready to run. Then:
 
 1. Open `https://tg.example.com/` and enter the **setup passcode**.
 2. Enter your API ID and hash, and log in by QR code or phone number.
@@ -111,7 +119,7 @@ server {
 }
 ```
 
-For a Caddy of your own, copy the routes from [`deploy/Caddyfile`](../deploy/Caddyfile) and
+For a Caddy of your own, copy the routes from [`deploy/Caddyfile`](https://github.com/oson-code/tg-mcp/blob/main/deploy/Caddyfile) and
 replace `mcp:8765` and `web:8766` with `127.0.0.1:8765` and `127.0.0.1:8766`.
 
 If Cloudflare's proxy (the orange cloud) is in front as well, all visitors share Cloudflare's
@@ -147,18 +155,32 @@ Whoever has administrator access to the server can read the Telegram session. Th
 every program that stays logged in, so choose a machine you trust.
 
 To give apps less, set `TELEGRAM_EXPOSED_TOOLS=read-only` in `.env`; the
-[configuration reference](configuration.md#client-identity-and-misc) describes the other choices.
+[configuration reference](https://github.com/oson-code/tg-mcp/blob/main/docs/configuration.md#mcp-transport) describes the other choices.
 
 ## Everyday tasks
 
 | To | Do |
 |---|---|
-| Update | `git pull && docker compose up -d --build` |
+| Update | `docker compose pull && docker compose up -d` |
+| Stay on one version | Set `TG_MCP_VERSION=0.5.0` in `.env`, then `docker compose up -d` |
 | Read the logs | `docker compose logs -f mcp web` |
 | Sign every app out | Change `TELEGRAM_MCP_PASSCODE` in `.env`, and `TELEGRAM_MCP_HTTP_TOKEN` if you use it, then `docker compose up -d` |
 | Close the setup page | `docker compose stop web`; `docker compose start web` opens it again |
 | Back up | Copy the `tg-mcp_data` volume somewhere private: it holds the Telegram session |
 | Remove everything | Remove the account on the setup page, which logs it out, then `docker compose down -v` |
+
+Run these in the `tg-mcp` folder.
+
+## Building the image yourself
+
+```sh
+git clone https://github.com/oson-code/tg-mcp.git
+cd tg-mcp
+./deploy/setup.sh tg.example.com
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
+This takes a few minutes and about 2 GB of memory.
 
 ## If something does not work
 
