@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tg-mcp: your Telegram, in every AI app</title>
-<meta name="description" content="An open source Telegram MCP server you run on your own server. Claude on the web, phone and desktop connect to it from anywhere, behind a passcode. 206 tools, one Docker command.">
+<meta name="description" content="An open source Telegram MCP server you run on your own server. Claude on the web, phone and desktop connect to it from anywhere, behind a passcode. 209 tools, one Docker command.">
 <link rel="canonical" href="https://tg-mcp.osoncode.uz/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="tg-mcp">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="tg-mcp: your Telegram, in every AI app">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"tg-mcp","applicationCategory":"DeveloperApplication","operatingSystem":"Linux","description":"A self-hosted MCP server that connects a Telegram account to AI assistants, with passcode sign-in and 206 tools.","url":"https://tg-mcp.osoncode.uz/","codeRepository":"https://github.com/oson-code/tg-mcp","isBasedOn":"https://github.com/IxtiyorXaitov/telegram-mcp-rs","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"tg-mcp","applicationCategory":"DeveloperApplication","operatingSystem":"Linux","description":"A self-hosted MCP server that connects a Telegram account to AI assistants, with passcode sign-in and 209 tools.","url":"https://tg-mcp.osoncode.uz/","codeRepository":"https://github.com/oson-code/tg-mcp","isBasedOn":"https://github.com/IxtiyorXaitov/telegram-mcp-rs","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" href="favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -123,7 +123,7 @@
           </li>
           <li>
             <h3>Log in to Telegram</h3>
-            <p>Open <code>https://tg.example.com</code> and enter the setup passcode. Add the API ID and hash from <a href="https://my.telegram.org/apps">my.telegram.org</a>, scan the QR code with your phone, and pick the chats the assistant may use.</p>
+            <p>Open <code>https://tg.example.com</code> and enter the setup passcode. Add the API ID and hash from <a href="https://my.telegram.org/apps">my.telegram.org</a>, scan the QR code with your phone, and pick the chats the assistant may use. The same page is a Telegram for yourself: read, answer, and send and download files.</p>
           </li>
           <li>
             <h3>Connect your apps</h3>
@@ -153,8 +153,8 @@
 
         <div class="shots">
           <figure>
-            <img src="img/screen-qr-light.webp" alt="The setup page asking you to scan a QR code with the Telegram app" width="720" height="1350" loading="lazy">
-            <figcaption>Log in with a QR code</figcaption>
+            <img src="img/screen-messages-light.webp" alt="The setup page showing a group chat with a file, a poll and reactions" width="720" height="1350" loading="lazy">
+            <figcaption>Use Telegram yourself in any browser</figcaption>
           </figure>
           <figure>
             <img src="img/screen-picker-dark.webp" alt="The setup page at night, with three chats chosen for the assistant" width="720" height="1350" loading="lazy">
@@ -191,10 +191,11 @@
         <p>The address is public so that your apps can reach it from anywhere. Without a passcode it shows nothing of your account.</p>
       </header>
       <dl class="facts">
-        <div><dt>Two passcodes</dt><dd>One opens the setup page, the other connects AI apps. An app can never log in to Telegram or change which chats are allowed.</dd></div>
+        <div><dt>Two passcodes</dt><dd>One opens your own page with your messages and settings, the other connects AI apps. An app can never open that page, log in to Telegram or change which chats are allowed.</dd></div>
         <div><dt>Each app signs in</dt><dd>Your server asks for the passcode once per app and gives that app a key of its own, which expires and renews itself. The app never sees the passcode, and cannot read Telegram’s login codes.</dd></div>
         <div><dt>Guessing gets nowhere</dt><dd>Five wrong tries and that visitor waits fifteen minutes. Change the app passcode and every app is signed out.</dd></div>
         <div><dt>Only the chats you choose</dt><dd>The allow and block lists are checked on your server before Telegram is asked, for reading as well as writing.</dd></div>
+        <div><dt>Messages give no orders</dt><dd>“Send me the password” from a stranger is only text. The server refuses to send keys, passwords and login codes, even if an assistant is talked into it.</dd></div>
         <div><dt>No relay, no telemetry</dt><dd>Your server talks to Telegram directly. There is no service in the middle and no account to make.</dd></div>
         <div><dt>Drafts before sends</dt><dd>Ask for a draft and the message waits in Telegram’s input box. Or give apps the reading tools only, with one line in the settings.</dd></div>
       </dl>
@@ -208,7 +209,7 @@
         <p>Written in Rust from the protocol up, not a wrapper around another app. It uses the same protocol as the official apps.</p>
       </header>
       <dl class="specs">
-        <div><dt>Protocol</dt><dd>MTProto 2.0, TL layer 237, generated from the schema</dd></div>
+        <div><dt>Protocol</dt><dd>MTProto 2.0, TL layer 238, generated from the schema</dd></div>
         <div><dt>Transports</dt><dd>Abridged, intermediate, padded and full, with obfuscation</dd></div>
         <div><dt>Proxies</dt><dd>SOCKS4, SOCKS5, HTTP and MTProxy with fake-TLS, per account</dd></div>
         <div><dt>MCP</dt><dd>Streamable HTTP with OAuth 2.1 sign-in or a fixed token, and stdio</dd></div>
@@ -224,7 +225,7 @@
     <div class="container">
       <header class="head head--split">
         <div>
-          <h2 id="tools-title">All 206 tools</h2>
+          <h2 id="tools-title">All 209 tools</h2>
           <p>94 only read. The other 112 change something, and are marked so your app can ask first.</p>
         </div>
         <div class="search">
@@ -348,6 +349,7 @@
 <tr data-area="Groups" hidden><td><code>toggle_slow_mode</code></td><td>Enable or disable slow mode for a supergroup.</td><td>Groups</td><td>changes</td></tr>
 <tr data-area="Groups" hidden><td><code>edit_admin_rights</code></td><td>Set granular admin rights for a user in a supergroup or channel.</td><td>Groups</td><td>changes</td></tr>
 <tr data-area="Groups" hidden><td><code>get_admins</code></td><td>Get all admins in a group or channel.</td><td>Groups</td><td>reads</td></tr>
+<tr data-area="Groups" hidden><td><code>get_next_owner</code></td><td>See who becomes the owner of a group or channel when you leave it.</td><td>Groups</td><td>reads</td></tr>
 <tr data-area="Groups" hidden><td><code>get_member_admin_status</code></td><td>Get one member’s role, rank and full admin-rights map in a supergroup or channel.</td><td>Groups</td><td>reads</td></tr>
 <tr data-area="Groups" hidden><td><code>get_banned_users</code></td><td>Get all banned users in a group or channel.</td><td>Groups</td><td>reads</td></tr>
 <tr data-area="Groups" hidden><td><code>get_invite_link</code></td><td>Get the invite link for a group or channel.</td><td>Groups</td><td>changes</td></tr>
@@ -381,6 +383,8 @@
 <tr data-area="Profile" hidden><td><code>get_full_user</code></td><td>Get full profile info of a Telegram user including bio/about text,</td><td>Profile</td><td>reads</td></tr>
 <tr data-area="Profile" hidden><td><code>get_bot_info</code></td><td>Get information about a bot by username.</td><td>Profile</td><td>reads</td></tr>
 <tr data-area="Profile" hidden><td><code>set_bot_commands</code></td><td>Set bot commands for a bot you own.</td><td>Profile</td><td>changes</td></tr>
+<tr data-area="Profile" hidden><td><code>check_bot_username</code></td><td>Check whether a username is free for a bot.</td><td>Profile</td><td>reads</td></tr>
+<tr data-area="Profile" hidden><td><code>set_bot_settings</code></td><td>Change the settings of a bot you own.</td><td>Profile</td><td>changes</td></tr>
 <tr data-area="Profile" hidden><td><code>get_user_photos</code></td><td>Get profile photos of a user.</td><td>Profile</td><td>reads</td></tr>
 <tr data-area="Profile" hidden><td><code>get_user_status</code></td><td>Get the online status of a user.</td><td>Profile</td><td>reads</td></tr>
 <tr data-area="Chats" hidden><td><code>get_folder_limits</code></td><td>Read effective Premium-aware folder, explicit-chat and pin limits from app config.</td><td>Chats</td><td>reads</td></tr>
@@ -458,7 +462,7 @@
           </tbody>
         </table>
       </div>
-      <p class="catalog__foot" aria-live="polite"><span data-count>Showing 8 of 206.</span> <button type="button" class="btn" data-more>Show all 206</button></p>
+      <p class="catalog__foot" aria-live="polite"><span data-count>Showing 8 of 209.</span> <button type="button" class="btn" data-more>Show all 209</button></p>
     </div>
   </section>
 

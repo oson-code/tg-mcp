@@ -16,7 +16,7 @@ const AREAS = {
   chats: "Chats", communities: "Chats", folders: "Chats", chat_settings: "Chats",
   groups: "Groups", invites: "Groups",
   contacts: "Contacts", people: "Contacts",
-  profile: "Profile", accounts: "Profile", stats: "Profile", sessions: "Profile",
+  profile: "Profile", bots: "Profile", accounts: "Profile", stats: "Profile", sessions: "Profile",
   media: "Media", custom_emoji: "Media", video: "Media", transcription: "Media", stories: "Media",
   events: "Events",
 };
