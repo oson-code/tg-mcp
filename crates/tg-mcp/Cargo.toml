@@ -8,6 +8,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+tg-core.workspace = true
+tg-gate.workspace = true
 rmcp = { workspace = true, features = [
     "server",
     "transport-io",
@@ -21,6 +23,9 @@ hashbrown.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 subtle.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+url.workspace = true
 hmac.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
@@ -29,6 +34,7 @@ tracing.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "io-util", "test-util"] }
 tower = { workspace = true, features = ["util"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

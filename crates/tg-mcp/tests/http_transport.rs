@@ -30,6 +30,7 @@ fn router(env: &[(&str, &str)]) -> axum::Router {
         &HttpOptions::from_settings(&settings),
         &CancellationToken::new(),
     )
+    .unwrap()
 }
 
 fn post(body: &Value, host: &str, origin: Option<&str>) -> Request<Body> {

@@ -12,6 +12,7 @@
 //! - [`server`]: the rmcp [`ServerHandler`](rmcp::ServerHandler) with the
 //!   server identity, capabilities and the `tools/call` pipeline;
 //! - [`transport`]: stdio and Streamable HTTP;
+//! - [`oauth`]: sign-in with a passcode for apps that connect over the internet;
 //! - [`settings`]: CLI flags and environment variables of the server shell.
 //!
 //! # Plugging in tools
@@ -45,6 +46,7 @@
 pub mod args;
 pub mod catalog;
 pub mod http_security;
+pub mod oauth;
 pub mod reprfmt;
 pub mod schema;
 pub mod server;
@@ -55,6 +57,7 @@ pub mod validate;
 
 pub use args::{Args, ChatRef};
 pub use catalog::{Catalog, CatalogError, CatalogTool};
+pub use oauth::OauthSettings;
 pub use server::{ServerBuildError, ServerOptions, TelegramMcpServer};
 pub use settings::{LogFormat, Settings, SettingsError, Transport};
 pub use tool::{

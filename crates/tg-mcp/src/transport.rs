@@ -9,6 +9,7 @@
 //!   turned off so that every rejection comes from one place with one
 //!   wording.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use rmcp::ServiceExt as _;
@@ -18,6 +19,7 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use tokio_util::sync::CancellationToken;
 
 use crate::http_security::{self, GuardConfig, HttpToken, NegotiationConfig};
+use crate::oauth::{self, Oauth, OauthSettings};
 use crate::server::TelegramMcpServer;
 use crate::settings::{Settings, Transport};
 
@@ -46,8 +48,10 @@ pub struct HttpOptions {
     /// Accepted `Origin` values: exact, or `scheme://host:*` for any port.
     /// Empty rejects every request that carries an `Origin` header.
     pub allowed_origins: Vec<String>,
-    /// Bearer token required on `/mcp`, if any.
+    /// The fixed bearer token accepted on `/mcp`, if any.
     pub http_token: Option<HttpToken>,
+    /// The passcode sign-in for apps, if it is set up; its tokens open `/mcp` as well.
+    pub oauth: Option<OauthSettings>,
 }
 
 impl HttpOptions {
@@ -58,6 +62,7 @@ impl HttpOptions {
             allowed_hosts: settings.allowed_hosts.clone(),
             allowed_origins: settings.allowed_origins.clone(),
             http_token: settings.http_token.clone(),
+            oauth: settings.oauth.clone(),
         }
     }
 }
@@ -107,23 +112,38 @@ where
 }
 
 /// Builds the axum router for the Streamable HTTP transport.
+///
+/// # Errors
+///
+/// As [`http_router_with_routes`].
 pub fn http_router<S: Send + Sync + 'static>(
     server: TelegramMcpServer<S>,
     options: &HttpOptions,
     shutdown: &CancellationToken,
-) -> axum::Router {
+) -> Result<axum::Router, TransportError> {
     http_router_with_routes(server, options, axum::Router::new(), shutdown)
 }
 
 /// [`http_router`] with extra routes (for example the signed media download
 /// and upload routes) next to `/mcp`. The extra routes get the Origin check
-/// but neither bearer authentication nor the Host check.
+/// but neither bearer authentication nor the Host check. The routes of the passcode sign-in are
+/// added when it is set up.
+///
+/// # Errors
+///
+/// Returns [`TransportError::Unsupported`] when the sign-in cannot be set up.
 pub fn http_router_with_routes<S: Send + Sync + 'static>(
     server: TelegramMcpServer<S>,
     options: &HttpOptions,
     extra_routes: axum::Router,
     shutdown: &CancellationToken,
-) -> axum::Router {
+) -> Result<axum::Router, TransportError> {
+    let oauth = options
+        .oauth
+        .clone()
+        .map(|s| Oauth::open(s).map(Arc::new))
+        .transpose()
+        .map_err(TransportError::Unsupported)?;
     let server_version = server.version().to_owned();
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
@@ -138,21 +158,25 @@ pub fn http_router_with_routes<S: Send + Sync + 'static>(
     );
     let guard = Arc::new(GuardConfig {
         token: options.http_token.clone(),
+        oauth: oauth.clone(),
         allowed_hosts: options.allowed_hosts.clone(),
     });
     let negotiation = Arc::new(NegotiationConfig {
         allowed_origins: options.allowed_origins.clone(),
-        authenticated: options.http_token.is_some(),
+        authenticated: options.http_token.is_some() || oauth.is_some(),
         server_version,
     });
     let mcp = axum::Router::new().route_service("/mcp", service).layer(
         axum::middleware::from_fn_with_state(guard, http_security::guard_mcp),
     );
-    mcp.merge(extra_routes)
+    let sign_in = oauth.map_or_default(oauth::routes);
+    Ok(mcp
+        .merge(sign_in)
+        .merge(extra_routes)
         .layer(axum::middleware::from_fn_with_state(
             negotiation,
             http_security::negotiate,
-        ))
+        )))
 }
 
 /// Serves Streamable HTTP on `host:port` until `shutdown` is cancelled.
@@ -184,10 +208,12 @@ pub async fn serve_http_with_routes<S: Send + Sync + 'static>(
     extra_routes: axum::Router,
     shutdown: CancellationToken,
 ) -> Result<(), TransportError> {
-    let router = http_router_with_routes(server, options, extra_routes, &shutdown);
+    let router = http_router_with_routes(server, options, extra_routes, &shutdown)?;
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
     tracing::info!(address = %listener.local_addr()?, "serving Streamable HTTP on /mcp");
-    axum::serve(listener, router)
+    // The sign-in counts wrong passcodes per client address.
+    let service = router.into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service)
         .with_graceful_shutdown(async move { shutdown.cancelled_owned().await })
         .await?;
     Ok(())
@@ -225,7 +251,7 @@ pub async fn serve_with_routes<S: Send + Sync + 'static>(
             serve_stdio(server, shutdown).await
         }
         Transport::Http => {
-            crate::settings::check_http_exposure(&settings.host, settings.http_token.is_some())
+            crate::settings::check_http_exposure(&settings.host, settings.is_authenticated())
                 .map_err(TransportError::Unsupported)?;
             tracing::info!(
                 "Running MCP server (http) on {}:{}...",

@@ -2473,7 +2473,9 @@ name = "tg-mcp"
 version = "0.4.0"
 dependencies = [
  "axum",
+ "base64",
  "futures",
+ "getrandom 0.4.4",
  "hashbrown",
  "hmac",
  "rmcp",
@@ -2481,11 +2483,15 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "subtle",
+ "tempfile",
+ "tg-core",
+ "tg-gate",
  "thiserror",
  "tokio",
  "tokio-util",
  "tower",
  "tracing",
+ "url",
 ]
 
 [[package]]

@@ -8,7 +8,8 @@
 //!    is configured, and every other response gets `mcp-protocol-version` and
 //!    `access-control-expose-headers` added when missing.
 //! 2. [`guard_mcp`] on `/mcp` only: bearer authentication when
-//!    `TELEGRAM_MCP_HTTP_TOKEN` is set (401), then a POST `Content-Type`
+//!    `TELEGRAM_MCP_HTTP_TOKEN` or `TELEGRAM_MCP_PASSCODE` is set (401; either the fixed token
+//!    or one from the sign-in in [`crate::oauth`] opens it), then a POST `Content-Type`
 //!    that is not `application/json` (400 `Invalid Content-Type header`),
 //!    then `Host` validation (421 `Invalid Host header`).
 //!
@@ -27,6 +28,8 @@ use axum::response::Response;
 use hmac::{Hmac, KeyInit, Mac as _};
 use sha2::Sha256;
 use subtle::ConstantTimeEq as _;
+
+use crate::oauth::Oauth;
 
 /// Protocol versions accepted in the `MCP-Protocol-Version` header.
 pub const SUPPORTED_PROTOCOL_VERSIONS: [&str; 5] = [
@@ -125,8 +128,11 @@ pub struct NegotiationConfig {
 /// State for [`guard_mcp`].
 #[derive(Debug, Clone)]
 pub struct GuardConfig {
-    /// Required bearer token, if any.
+    /// The fixed bearer token, if any.
     pub token: Option<HttpToken>,
+    /// The sign-in whose access tokens are accepted as well, if any. A request needs one of
+    /// the two when either is configured.
+    pub oauth: Option<Arc<Oauth>>,
     /// Accepted `Host` values; `host:*` means `host:` followed by anything.
     pub allowed_hosts: Vec<String>,
 }
@@ -364,25 +370,35 @@ fn discovery(negotiated: &'static str, version: &str, origin: Option<&HeaderValu
     response
 }
 
-fn unauthorized() -> Response {
+fn unauthorized(oauth: Option<&Oauth>) -> Response {
     let mut response = json_response(StatusCode::UNAUTHORIZED, UNAUTHORIZED_BODY.to_owned());
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
-        HeaderValue::from_static(WWW_AUTHENTICATE),
+        oauth.map_or_else(
+            || HeaderValue::from_static(WWW_AUTHENTICATE),
+            Oauth::challenge,
+        ),
     );
     response
 }
 
-fn bearer_ok(headers: &HeaderMap, token: &HttpToken) -> bool {
-    let Some(value) = headers.get(header::AUTHORIZATION) else {
-        return false;
-    };
-    let bytes = value.as_bytes();
-    match (bytes.get(..7), bytes.get(7..)) {
-        (Some(scheme), Some(presented)) if scheme.eq_ignore_ascii_case(b"bearer ") => {
-            token.matches(presented)
+/// The token of an `Authorization: Bearer` header.
+fn bearer(headers: &HeaderMap) -> Option<&[u8]> {
+    let bytes = headers.get(header::AUTHORIZATION)?.as_bytes();
+    let (scheme, presented) = bytes.split_at_checked(7)?;
+    scheme.eq_ignore_ascii_case(b"bearer ").then_some(presented)
+}
+
+impl GuardConfig {
+    /// Whether the request may go on: it carries a token that is accepted, or none is needed.
+    fn admits(&self, headers: &HeaderMap) -> bool {
+        if self.token.is_none() && self.oauth.is_none() {
+            return true;
         }
-        _ => false,
+        bearer(headers).is_some_and(|presented| {
+            self.token.as_ref().is_some_and(|t| t.matches(presented))
+                || self.oauth.as_ref().is_some_and(|o| o.accepts(presented))
+        })
     }
 }
 
@@ -393,10 +409,8 @@ pub async fn guard_mcp(
     next: Next,
 ) -> Response {
     let headers = request.headers();
-    if let Some(token) = &config.token
-        && !bearer_ok(headers, token)
-    {
-        return unauthorized();
+    if !config.admits(headers) {
+        return unauthorized(config.oauth.as_deref());
     }
     if request.method() == Method::POST {
         let json = headers
@@ -462,6 +476,7 @@ mod tests {
             media,
             &CancellationToken::new(),
         )
+        .unwrap()
     }
 
     fn authed() -> axum::Router {

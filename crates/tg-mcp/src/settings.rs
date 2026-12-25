@@ -23,6 +23,10 @@
 //!   for HTTP transports. When set (and not empty) it must be at least 32 printable ASCII
 //!   characters, otherwise startup fails (exit status 1). Without it the HTTP transport only
 //!   binds to a loopback address (`127.0.0.0/8`, `::1`, `localhost`).
+//! - `TELEGRAM_MCP_PASSCODE` with `TELEGRAM_MCP_PUBLIC_URL`: apps sign in on `/mcp` with a
+//!   passcode (see [`crate::oauth`]); read only for HTTP transports. The public address is also
+//!   accepted as `Host` and `Origin`. `TELEGRAM_MCP_OAUTH_REDIRECTS`, `TELEGRAM_MCP_OAUTH_FILE`,
+//!   `TELEGRAM_MCP_SIGN_IN_DAYS` and `TELEGRAM_MCP_TRUST_PROXY` adjust it.
 //! - `TELEGRAM_LOG_FORMAT=json|pretty` selects the log format (the level
 //!   comes from `RUST_LOG`).
 //!
@@ -32,11 +36,33 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
+use tg_gate::{PASSCODE_VAR, PUBLIC_URL_VAR, Passcode, PublicUrl, TRUST_PROXY_VAR};
+
 use crate::http_security::HttpToken;
+use crate::oauth::{OauthSettings, RedirectRules};
 use crate::server::DEFAULT_TOOL_TIMEOUT;
 
 const DEFAULT_HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 8765;
+const REDIRECTS_VAR: &str = "TELEGRAM_MCP_OAUTH_REDIRECTS";
+const OAUTH_FILE_VAR: &str = "TELEGRAM_MCP_OAUTH_FILE";
+const SIGN_IN_DAYS_VAR: &str = "TELEGRAM_MCP_SIGN_IN_DAYS";
+/// Whether the environment turns on the sign-in with a passcode, so that apps connect over the
+/// internet.
+#[must_use]
+pub fn signs_in(get: impl Fn(&str) -> Option<String>) -> bool {
+    get(tg_gate::PASSCODE_VAR).is_some_and(|v| !v.trim().is_empty())
+}
+
+// TODO(assumption A-003): an app that is not used for 30 days must sign in again
+//   Assumed:   30 unused days are a fair balance between convenience and a forgotten device.
+//   Question:  After how many unused days should a connected app need the passcode again?
+//   Key points:
+//     - Longer keeps lost devices connected; shorter asks for the passcode more often.
+//     - TELEGRAM_MCP_SIGN_IN_DAYS changes it without a new build; only the default is a guess.
+//     - Who can answer: the project owner.
+const DEFAULT_SIGN_IN_DAYS: u64 = 30;
+const MAX_SIGN_IN_DAYS: u64 = 365;
 const DEFAULT_ALLOWED_HOSTS: [&str; 3] = ["127.0.0.1:*", "localhost:*", "[::1]:*"];
 const DEFAULT_ALLOWED_ORIGINS: [&str; 3] =
     ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"];
@@ -128,6 +154,8 @@ pub struct Settings {
     pub reject_all_origins: bool,
     /// Bearer token for HTTP transports (`TELEGRAM_MCP_HTTP_TOKEN`).
     pub http_token: Option<HttpToken>,
+    /// Passcode sign-in for apps on HTTP transports (`TELEGRAM_MCP_PASSCODE`).
+    pub oauth: Option<OauthSettings>,
     /// Log format.
     pub log_format: LogFormat,
 }
@@ -277,24 +305,73 @@ pub fn is_loopback_host(host: &str) -> bool {
 }
 
 /// Refuses an HTTP transport that would be reachable from other machines without a bearer
-/// token: binding to anything but a loopback address needs `TELEGRAM_MCP_HTTP_TOKEN`.
+/// token: binding to anything but a loopback address needs `TELEGRAM_MCP_PASSCODE` or
+/// `TELEGRAM_MCP_HTTP_TOKEN`.
 ///
 /// # Errors
 /// The start-up message, saying how to fix it.
-pub fn check_http_exposure(host: &str, has_token: bool) -> Result<(), String> {
-    if has_token || is_loopback_host(host) {
+pub fn check_http_exposure(host: &str, authenticated: bool) -> Result<(), String> {
+    if authenticated || is_loopback_host(host) {
         return Ok(());
     }
     Err(format!(
         "Refusing to serve MCP over HTTP on '{host}' without authentication: anyone who can \
          reach that address could use your Telegram account. Set TELEGRAM_MCP_HTTP_TOKEN to a \
          random secret of at least 32 characters (for example the output of \
-         `openssl rand -hex 32`) and send it as 'Authorization: Bearer <token>', or bind to \
-         127.0.0.1 (MCP_HOST / --host)."
+         `openssl rand -hex 32`) and send it as 'Authorization: Bearer <token>', or set \
+         TELEGRAM_MCP_PASSCODE and TELEGRAM_MCP_PUBLIC_URL so apps sign in with a passcode, or \
+         bind to 127.0.0.1 (MCP_HOST / --host)."
     ))
 }
 
+/// The passcode sign-in, when `TELEGRAM_MCP_PASSCODE` is set.
+fn oauth_settings(
+    env: &impl Fn(&str) -> Option<String>,
+    public_url: Option<&PublicUrl>,
+) -> Result<Option<OauthSettings>, String> {
+    let set = |name: &str| env(name).filter(|v| !v.trim().is_empty());
+    let Some(raw) = set(PASSCODE_VAR) else {
+        return Ok(None);
+    };
+    let passcode = Passcode::new(PASSCODE_VAR, &raw)?;
+    let public_url = public_url.cloned().ok_or_else(|| {
+        format!(
+            "{PASSCODE_VAR} needs {PUBLIC_URL_VAR}, the address apps reach this server at, such \
+             as https://tg.example.com"
+        )
+    })?;
+    let days = match set(SIGN_IN_DAYS_VAR) {
+        None => DEFAULT_SIGN_IN_DAYS,
+        Some(raw) => raw
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|d| (1..=MAX_SIGN_IN_DAYS).contains(d))
+            .ok_or_else(|| {
+                format!("Invalid {SIGN_IN_DAYS_VAR} '{raw}'. Expected 1 to {MAX_SIGN_IN_DAYS}.")
+            })?,
+    };
+    let file = set(OAUTH_FILE_VAR).map_or_else(
+        || tg_core::userdirs::state_dir(env).map(|d| d.join("oauth.json")),
+        |path| Some(path.into()),
+    );
+    Ok(Some(OauthSettings {
+        public_url,
+        passcode,
+        redirects: RedirectRules::new(REDIRECTS_VAR, set(REDIRECTS_VAR).as_deref())?,
+        trust_proxy: tg_gate::is_on(env(TRUST_PROXY_VAR).as_deref()),
+        file,
+        idle: Duration::from_hours(24 * days),
+    }))
+}
+
 impl Settings {
+    /// Whether `/mcp` asks for a token of either kind.
+    #[must_use]
+    pub fn is_authenticated(&self) -> bool {
+        self.http_token.is_some() || self.oauth.is_some()
+    }
+
     /// Reads settings from the process arguments (without the program name)
     /// and environment.
     ///
@@ -363,14 +440,22 @@ impl Settings {
         let hosts_env = env("MCP_ALLOWED_HOSTS").map(|v| split_list(&v));
         let origins_env = env("MCP_ALLOWED_ORIGINS").map(|v| split_list(&v));
         let custom_hosts = hosts_env.as_ref().is_some_and(|h| !h.is_empty());
-        let allowed_hosts = match hosts_env.filter(|h| !h.is_empty()) {
+        let public_url = match transport {
+            Transport::Stdio => None,
+            Transport::Http | Transport::Sse => env(PUBLIC_URL_VAR)
+                .filter(|raw| !raw.trim().is_empty())
+                .map(|raw| PublicUrl::parse(PUBLIC_URL_VAR, &raw))
+                .transpose()
+                .map_err(SettingsError::Invalid)?,
+        };
+        let mut allowed_hosts = match hosts_env.filter(|h| !h.is_empty()) {
             Some(hosts) => hosts,
             None => DEFAULT_ALLOWED_HOSTS
                 .iter()
                 .map(|s| (*s).to_owned())
                 .collect(),
         };
-        let allowed_origins = match origins_env.filter(|o| !o.is_empty()) {
+        let mut allowed_origins = match origins_env.filter(|o| !o.is_empty()) {
             Some(origins) => origins,
             None if custom_hosts => Vec::new(),
             None => DEFAULT_ALLOWED_ORIGINS
@@ -378,6 +463,17 @@ impl Settings {
                 .map(|s| (*s).to_owned())
                 .collect(),
         };
+        // The sign-in page posts its form to itself, so its own address is always accepted.
+        if let Some(url) = &public_url {
+            for (list, own) in [
+                (&mut allowed_hosts, url.host()),
+                (&mut allowed_origins, url.origin()),
+            ] {
+                if !list.iter().any(|v| v == own) {
+                    list.push(own.to_owned());
+                }
+            }
+        }
         let reject_all_origins = allowed_origins.is_empty();
 
         let http_token = match transport {
@@ -388,8 +484,15 @@ impl Settings {
                 .transpose()
                 .map_err(SettingsError::Invalid)?,
         };
+        let oauth = match transport {
+            Transport::Stdio => None,
+            Transport::Http | Transport::Sse => {
+                oauth_settings(&env, public_url.as_ref()).map_err(SettingsError::Invalid)?
+            }
+        };
         if transport != Transport::Stdio {
-            check_http_exposure(&host, http_token.is_some()).map_err(SettingsError::Invalid)?;
+            check_http_exposure(&host, http_token.is_some() || oauth.is_some())
+                .map_err(SettingsError::Invalid)?;
         }
 
         let log_format = match env("TELEGRAM_LOG_FORMAT").map(|v| v.trim().to_lowercase()) {
@@ -407,6 +510,7 @@ impl Settings {
             allowed_origins,
             reject_all_origins,
             http_token,
+            oauth,
             log_format,
         })
     }
@@ -621,6 +725,59 @@ mod tests {
             assert_eq!(err, SettingsError::Invalid(message.to_owned()));
             assert_eq!(err.exit_code(), 1);
         }
+    }
+
+    #[test]
+    fn passcode_sign_in() {
+        let http = ["--transport", "http", "--host", "0.0.0.0"];
+        let url = ("TELEGRAM_MCP_PUBLIC_URL", "https://tg.example.com/");
+        let code = ("TELEGRAM_MCP_PASSCODE", "correct horse battery");
+        // The passcode is authentication enough for a public address.
+        let s = settings(
+            &http,
+            &[url, code, ("XDG_STATE_HOME", "/s"), ("LOCALAPPDATA", "/s")],
+        )
+        .unwrap();
+        assert!(s.is_authenticated());
+        assert!(s.allowed_hosts.contains(&"tg.example.com".to_owned()));
+        assert!(
+            s.allowed_origins
+                .contains(&"https://tg.example.com".to_owned())
+        );
+        let oauth = s.oauth.unwrap();
+        assert!(!oauth.trust_proxy);
+        // TODO(assumption A-003): see ASSUMPTIONS.md
+        assert_eq!(oauth.idle, Duration::from_hours(24 * 30));
+        assert!(oauth.file.unwrap().ends_with("telegram-mcp/oauth.json"));
+
+        // Custom hosts keep the public address as well.
+        let s = settings(&http, &[url, code, ("MCP_ALLOWED_HOSTS", "mcp:8765")]).unwrap();
+        assert_eq!(s.allowed_hosts, ["mcp:8765", "tg.example.com"]);
+        assert_eq!(s.allowed_origins, ["https://tg.example.com"]);
+
+        let refused = |env: &[(&str, &str)], what: &str| {
+            let err = settings(&http, env).unwrap_err();
+            assert_eq!(err.exit_code(), 1);
+            assert!(err.to_string().contains(what), "{err}");
+        };
+        refused(&[code], "TELEGRAM_MCP_PUBLIC_URL");
+        refused(&[url], "Refusing to serve");
+        refused(&[url, ("TELEGRAM_MCP_PASSCODE", "1234")], "at least 12");
+        refused(
+            &[code, ("TELEGRAM_MCP_PUBLIC_URL", "http://tg.example.com")],
+            "https://",
+        );
+        refused(
+            &[url, code, ("TELEGRAM_MCP_SIGN_IN_DAYS", "0")],
+            "SIGN_IN_DAYS",
+        );
+        refused(
+            &[url, code, ("TELEGRAM_MCP_OAUTH_REDIRECTS", "*")],
+            "OAUTH_REDIRECTS",
+        );
+        // Nothing of it is read for stdio.
+        let s = settings(&[], &[("TELEGRAM_MCP_PASSCODE", "1234")]).unwrap();
+        assert!(!s.is_authenticated());
     }
 
     #[test]
