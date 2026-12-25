@@ -106,6 +106,7 @@ async fn names_that_resolve_to_a_blocked_chat_are_refused_before_acting() {
             json!({"chat_id": "@supergroup", "user_id": BOB}),
         ),
         ("leave_chat", json!({"chat_id": "@supergroup"})),
+        ("get_next_owner", json!({"chat_id": "@supergroup"})),
         ("archive_chat", json!({"chat_id": "@alice"})),
         ("get_history", json!({"chat_id": "@supergroup"})),
     ];

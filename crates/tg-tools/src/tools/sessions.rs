@@ -37,7 +37,7 @@ macro_rules! tool {
     };
 }
 
-fn refusal(tool: &str, message: &str) -> String {
+pub(crate) fn refusal(tool: &str, message: &str) -> String {
     tg_core::errors::validation_refusal(tool, message)
 }
 
@@ -226,7 +226,7 @@ async fn terminate_session_on(_app: &App, acc: &Account, args: &Args) -> Result<
 
 /// The username without `@` or a `t.me/` prefix; `Err` for characters Telegram never
 /// accepts.
-fn username_arg(text: &str) -> Result<String, String> {
+pub(crate) fn username_arg(text: &str) -> Result<String, String> {
     let text = text.trim();
     let lower = text.to_ascii_lowercase();
     let stripped = ["https://t.me/", "http://t.me/", "t.me/", "@"]
@@ -248,7 +248,7 @@ fn username_arg(text: &str) -> Result<String, String> {
 }
 
 /// The reply for a username request that Telegram refused for a reason it names.
-fn username_refusal(f: &Fail, username: &str) -> Option<String> {
+pub(crate) fn username_refusal(f: &Fail, username: &str) -> Option<String> {
     Some(if f.is("UsernameOccupiedError") {
         format!("Error: @{username} is already taken.")
     } else if f.is("UsernameInvalidError") {

@@ -5,6 +5,7 @@ use tg_mcp::{RegistryError, ToolRegistry};
 use crate::app::App;
 
 pub mod accounts;
+pub mod bots;
 pub mod chat_settings;
 pub mod chats;
 pub mod communities;
@@ -33,6 +34,7 @@ mod when;
 /// A duplicate registration.
 pub fn register(reg: &mut ToolRegistry<App>) -> Result<(), RegistryError> {
     accounts::register(reg)?;
+    bots::register(reg)?;
     chat_settings::register(reg)?;
     chats::register(reg)?;
     communities::register(reg)?;
@@ -79,6 +81,6 @@ mod tests {
         let unknown: Vec<&&str> = registered.difference(&published).collect();
         assert!(missing.is_empty(), "no handler: {missing:?}");
         assert!(unknown.is_empty(), "not in the catalog: {unknown:?}");
-        assert_eq!(registered.len(), 206);
+        assert_eq!(registered.len(), 209);
     }
 }

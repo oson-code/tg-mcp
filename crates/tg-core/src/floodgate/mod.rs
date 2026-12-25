@@ -151,6 +151,7 @@ const TOOL_CATEGORIES: &[(&str, &str)] = &[
     ("send_voice", "send"),
     ("set_auto_delete", "admin_action"),
     ("set_bot_commands", "admin_action"),
+    ("set_bot_settings", "admin_action"),
     ("set_default_chat_permissions", "admin_action"),
     ("set_default_send_as", "admin_action"),
     ("set_privacy_settings", "admin_action"),

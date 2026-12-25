@@ -491,6 +491,110 @@ async fn set_bot_commands_is_refused_for_a_user_account() {
     h.assert_no_writes();
 }
 
+/// Makes `contacts.resolveUsername` find a bot, owned by this account or not.
+fn a_bot(h: &Harness, owned: bool) {
+    h.tg.on(
+        "contacts.resolveUsername",
+        &json!({"_": "contacts.resolvedPeer", "peer": peer_user(700), "chats": [],
+            "users": [{"_": "user", "id": 700, "access_hash": 7000, "bot": true,
+                "bot_can_edit": owned, "bot_info_version": 1, "first_name": "Shop",
+                "username": "shop_bot"}]}),
+    );
+}
+
+#[tokio::test]
+#[ignore = "run by the sandbox test"]
+async fn check_bot_username_reports_whether_a_name_is_free() {
+    let h = Harness::new().await;
+    h.tg.on("bots.checkUsername", &json!(true));
+    let out = h
+        .call("check_bot_username", json!({"username": "@shop_bot"}))
+        .await;
+    assert_eq!(out.ok(), "@shop_bot is available.");
+    assert_eq!(
+        h.sent_once("bots.checkUsername"),
+        json!({"_": "bots.checkUsername", "username": "shop_bot"})
+    );
+    h.tg.fail("bots.checkUsername", 400, "USERNAME_OCCUPIED");
+    let out = h
+        .call(
+            "check_bot_username",
+            json!({"username": "shop_bot", "additional": true}),
+        )
+        .await;
+    assert_eq!(out.err(), "Error: @shop_bot is already taken.");
+    assert_eq!(h.sent("bots.checkUsername")[1]["additional"], true);
+    let out = h
+        .call("check_bot_username", json!({"username": "no spaces"}))
+        .await;
+    assert!(out.err().contains("not a valid username"), "{}", out.text);
+    assert_eq!(h.sent("bots.checkUsername").len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "run by the sandbox test"]
+async fn set_bot_settings_sends_only_the_given_settings() {
+    let h = Harness::new().await;
+    a_bot(&h, true);
+    h.tg.on("bots.setBotSettings", &user_json(BOB));
+    let out = h
+        .call(
+            "set_bot_settings",
+            json!({"bot_username": "@shop_bot", "join_groups": false,
+                "read_group_messages": false, "inline_feedback": 10,
+                "callback_mode": "default"}),
+        )
+        .await;
+    assert_eq!(
+        out.ok(),
+        "Changed the settings of shop_bot: inline_feedback, join_groups, read_group_messages, \
+         callback_mode."
+    );
+    // A setting that is turned off is sent, one that is left out is not.
+    let sent = h.sent_once("bots.setBotSettings");
+    assert_eq!(sent["bot"]["user_id"], 700);
+    assert_eq!(sent["bot"]["access_hash"], 7000);
+    assert_eq!(sent["nochats"], true);
+    assert_eq!(sent["chat_history"], false);
+    assert_eq!(sent["inline_feedback"], 10);
+    assert_eq!(sent["callback_mode"], "");
+    assert!(sent.get("guard").is_none_or(Value::is_null), "{sent}");
+    assert!(sent.get("inline_mode").is_none_or(Value::is_null), "{sent}");
+}
+
+#[tokio::test]
+#[ignore = "run by the sandbox test"]
+async fn set_bot_settings_is_for_bots_of_the_account() {
+    let h = Harness::new().await;
+    a_bot(&h, false);
+    let out = h
+        .call(
+            "set_bot_settings",
+            json!({"bot_username": "shop_bot", "guard": true}),
+        )
+        .await;
+    assert!(out.err().contains("not own this bot"), "{}", out.text);
+    let out = h
+        .call("set_bot_settings", json!({"bot_username": "shop_bot"}))
+        .await;
+    assert!(out.err().contains("at least one setting"), "{}", out.text);
+    let out = h
+        .call(
+            "set_bot_settings",
+            json!({"bot_username": "shop_bot", "inline_feedback": 7}),
+        )
+        .await;
+    assert!(out.err().contains("0, 1, 10, 100"), "{}", out.text);
+    let out = h
+        .call(
+            "set_bot_settings",
+            json!({"bot_username": "alice", "guard": true}),
+        )
+        .await;
+    assert!(out.is_error, "{}", out.text);
+    h.assert_no_writes();
+}
+
 #[tokio::test]
 #[ignore = "run by the sandbox test"]
 async fn get_me_describes_the_account() {

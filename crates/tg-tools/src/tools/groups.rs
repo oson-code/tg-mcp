@@ -47,6 +47,7 @@ pub fn register(reg: &mut ToolRegistry<App>) -> Result<(), RegistryError> {
     reg.register("toggle_slow_mode", toggle_slow_mode)?;
     reg.register("edit_admin_rights", edit_admin_rights)?;
     reg.register("get_admins", get_admins)?;
+    reg.register("get_next_owner", get_next_owner)?;
     reg.register("get_member_admin_status", get_member_admin_status)?;
     reg.register("get_banned_users", get_banned_users)?;
     reg.register("get_invite_link", get_invite_link)?;
@@ -2232,6 +2233,27 @@ async fn get_admins_on(app: &App, acc: &Account, args: &Args) -> Result<String, 
     Ok(match res {
         Ok(users) if users.is_empty() => "No admins found.".into(),
         Ok(users) => format_tool_result(users.iter().map(participant_record).collect(), None),
+        Err(f) => reply(T, &f),
+    })
+}
+
+tool!(get_next_owner, get_next_owner_on, true);
+
+async fn get_next_owner_on(app: &App, acc: &Account, args: &Args) -> Result<String, ToolError> {
+    const T: &str = "get_next_owner";
+    let chat = arg!(app, acc, T, args, "chat_id", true);
+    let res: Result<enums::User, Fail> = async {
+        let entity = resolve(app, acc, &chat).await?;
+        let peer = input_peer(&entity)?;
+        Ok(acc
+            .client
+            .invoke(&functions::messages::GetFutureChatCreatorAfterLeave { peer })
+            .await?)
+    }
+    .await;
+    Ok(match res {
+        Ok(enums::User::User(u)) => format_tool_result(vec![participant_record(&u)], None),
+        Ok(_) => "Nobody would become the owner.".into(),
         Err(f) => reply(T, &f),
     })
 }

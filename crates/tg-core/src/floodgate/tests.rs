@@ -68,7 +68,7 @@ fn category_mapping_covers_the_hot_tools() {
     assert_eq!(category_for_tool("terminate_session"), "admin_action");
     assert_eq!(category_for_tool("not_a_tool"), "default");
     let table = tool_categories();
-    assert_eq!(table.len(), 109);
+    assert_eq!(table.len(), 110);
     assert!(
         table.windows(2).all(|w| w[0].0 < w[1].0),
         "table must stay sorted"

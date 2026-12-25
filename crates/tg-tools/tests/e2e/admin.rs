@@ -2095,6 +2095,29 @@ fn basic_group_full() -> Value {
 
 #[tokio::test]
 #[ignore = "run by the sandbox test"]
+async fn get_next_owner_names_who_follows() {
+    let h = Harness::new().await;
+    h.tg.on("messages.getFutureChatCreatorAfterLeave", &user_json(ALICE));
+    let out = h.call("get_next_owner", json!({"chat_id": SG})).await;
+    let v: Value = serde_json::from_str(out.ok()).unwrap();
+    assert_eq!(
+        v["results"],
+        json!([{"id": ALICE, "name": "Alice Smith", "username": "alice"}])
+    );
+    let sent = h.sent_once("messages.getFutureChatCreatorAfterLeave");
+    assert_eq!(sent["peer"]["_"], "inputPeerChannel");
+    assert_eq!(sent["peer"]["channel_id"], SUPERGROUP);
+
+    h.tg.on(
+        "messages.getFutureChatCreatorAfterLeave",
+        &json!({"_": "userEmpty", "id": 0}),
+    );
+    let out = h.call("get_next_owner", json!({"chat_id": GRP})).await;
+    assert_eq!(out.ok(), "Nobody would become the owner.");
+}
+
+#[tokio::test]
+#[ignore = "run by the sandbox test"]
 async fn get_admins_of_a_supergroup() {
     let h = Harness::new().await;
     participants_page(
