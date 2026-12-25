@@ -226,7 +226,7 @@ impl App {
     #[must_use]
     pub fn from_env(accounts: Accounts, get: impl Fn(&str) -> Option<String>) -> Self {
         let mut blocked = get("TELEGRAM_BLOCKED_CHAT_IDS").unwrap_or_default();
-        if tg_mcp::settings::signs_in(&get) {
+        if tg_mcp::settings::signs_in(&get) || crate::tools::media::files::hosted() {
             blocked = format!("{LOGIN_CODES},{blocked}");
         }
         let policy = ChatPolicy::new(

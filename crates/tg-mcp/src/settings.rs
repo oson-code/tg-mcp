@@ -324,6 +324,15 @@ pub fn check_http_exposure(host: &str, authenticated: bool) -> Result<(), String
     ))
 }
 
+impl Settings {
+    /// Whether programs on other computers can reach this server: it serves HTTP on an address
+    /// that is not this computer's own. Such an app and this server do not share folders.
+    #[must_use]
+    pub fn over_network(&self) -> bool {
+        self.transport != Transport::Stdio && !is_loopback_host(&self.host)
+    }
+}
+
 /// The passcode sign-in, when `TELEGRAM_MCP_PASSCODE` is set.
 fn oauth_settings(
     env: &impl Fn(&str) -> Option<String>,

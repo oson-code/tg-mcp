@@ -22,9 +22,14 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// Whether apps reach this server over the internet and sign in with the passcode.
-fn hosted() -> bool {
-    tg_mcp::settings::signs_in(env)
+/// Whether apps on other computers use this server: they sign in with the passcode, or it serves
+/// an address of the network with a fixed token.
+pub(crate) fn hosted() -> bool {
+    static HOSTED: OnceLock<bool> = OnceLock::new();
+    *HOSTED.get_or_init(|| {
+        tg_mcp::settings::signs_in(env)
+            || tg_mcp::Settings::from_process().is_ok_and(|s| s.over_network())
+    })
 }
 
 /// Server roots: command-line roots, then `TELEGRAM_ALLOWED_ROOTS`, created and resolved.
