@@ -1,7 +1,18 @@
-Your Telegram, in every AI app. To run it on a server, follow the
-[hosting guide](https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md).
+Your Telegram, in every AI app.
 
-## Install
+## On a server
+
+```sh
+curl -fsSL https://tg-mcp.osoncode.uz/server.sh | sh
+```
+
+It needs Docker and a domain name, and downloads the ready image `ghcr.io/oson-code/tg-mcp`. The
+[hosting guide](https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md) has every step.
+
+## On your own computer
+
+`curl -fsSL https://tg-mcp.osoncode.uz/install.sh | sh` (macOS and Linux) or
+`irm https://tg-mcp.osoncode.uz/install.ps1 | iex` (Windows), or an archive:
 
 | System | Download |
 |---|---|
@@ -14,7 +25,7 @@ Your Telegram, in every AI app. To run it on a server, follow the
 | Windows x86_64 | [telegram-mcp-x86_64-pc-windows-msvc.zip](https://github.com/oson-code/tg-mcp/releases/download/TAG/telegram-mcp-x86_64-pc-windows-msvc.zip) |
 | Windows ARM64 | [telegram-mcp-aarch64-pc-windows-msvc.zip](https://github.com/oson-code/tg-mcp/releases/download/TAG/telegram-mcp-aarch64-pc-windows-msvc.zip) |
 
-To use it on your own computer, unpack the archive and run the setup page,
+Then run the setup page,
 which logs you in, asks which chats the assistant may use and connects your apps:
 
 ```sh

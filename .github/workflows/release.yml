@@ -1,9 +1,11 @@
 # Release: pushing a tag vX.Y.Z builds telegram-mcp and telegram-mcp-login for every target below
-# and publishes them as a GitHub release, with install links and the version's CHANGELOG.md
-# section as its notes. Asset names carry no version, so
-# releases/latest/download/telegram-mcp-<target>.tar.gz (the links on the site) always points
-# at the newest build. The build matrix matches the one in ci.yml, so CI builds every target
-# the same way before a tag is pushed.
+# and publishes them, in this order, as
+# - a Docker image for amd64 and arm64, ghcr.io/oson-code/tg-mcp, tagged X.Y.Z and latest;
+# - a GitHub release with the archives, tg-mcp-server.tar.gz (the files compose.yaml needs),
+#   checksums, and the version's CHANGELOG.md section as its notes.
+# Asset names carry no version, so releases/latest/download/... (the links on the site and in the
+# install scripts) always points at the newest build. The build matrix matches the one in ci.yml,
+# so CI builds every target the same way before a tag is pushed.
 name: Release
 
 on:
@@ -20,6 +22,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  IMAGE: ghcr.io/oson-code/tg-mcp
 
 jobs:
   build:
@@ -59,8 +62,11 @@ jobs:
           TGMCP_APP_HASH: ${{ secrets.TGMCP_APP_HASH }}
         shell: bash
         run: |
-          if ! [[ "$TGMCP_APP_ID" =~ ^[1-9][0-9]{0,9}$ && "$TGMCP_APP_HASH" =~ ^[[:xdigit:]]{32}$ ]] || (( TGMCP_APP_ID > 2147483647 )); then
-            echo "::error::Configure valid project Telegram application credentials before releasing"
+          # Optional. Without them people enter an API ID and hash of their own on the setup page.
+          if [ -z "$TGMCP_APP_ID$TGMCP_APP_HASH" ]; then
+            unset TGMCP_APP_ID TGMCP_APP_HASH
+          elif ! [[ "$TGMCP_APP_ID" =~ ^[1-9][0-9]{0,9}$ && "$TGMCP_APP_HASH" =~ ^[[:xdigit:]]{32}$ ]] || (( TGMCP_APP_ID > 2147483647 )); then
+            echo "::error::the project's Telegram application credentials are not valid"
             exit 1
           fi
           cargo build --release --locked --target ${{ matrix.target }} -p telegram-mcp -p telegram-mcp-login
@@ -87,8 +93,57 @@ jobs:
           path: dist/telegram-mcp-${{ matrix.target }}.${{ matrix.archive }}
           if-no-files-found: error
 
-  publish:
+  # The image holds the programs built above, not a second build of them.
+  image:
+    name: image ${{ matrix.arch }}
     needs: build
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: amd64, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, arch: arm64, target: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: ${{ matrix.target }}
+          path: archive
+      - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p programs/out
+          tar -xzf archive/*.tar.gz -C programs/out ./telegram-mcp ./telegram-mcp-login
+          image="$IMAGE:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
+          docker build --build-context build=programs -t "$image" .
+          [ "$(docker run --rm "$image" telegram-mcp --version)" = "telegram-mcp ${GITHUB_REF_NAME#v}" ]
+          docker run --rm "$image" telegram-mcp-login --help > /dev/null
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push -q "$image"
+
+  image-tags:
+    needs: image
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - name: One name for both systems
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:latest" \
+            "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
+
+  publish:
+    needs: [build, image-tags]
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
@@ -97,6 +152,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Files for a server
+        run: |
+          mkdir -p tg-mcp/deploy
+          cp compose.yaml .env.example LICENSE NOTICE tg-mcp/
+          cp docs/hosting.md tg-mcp/HOSTING.md
+          cp deploy/Caddyfile deploy/setup.sh tg-mcp/deploy/
+          tar czf dist/tg-mcp-server.tar.gz tg-mcp
       - name: Checksums
         run: cd dist && sha256sum -- * > SHA256SUMS
       - name: Release notes from CHANGELOG.md
@@ -113,4 +175,4 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "telegram-mcp $GITHUB_REF_NAME" --notes-file body.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "tg-mcp $GITHUB_REF_NAME" --notes-file body.md --verify-tag
