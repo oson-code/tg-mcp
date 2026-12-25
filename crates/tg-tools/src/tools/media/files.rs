@@ -14,7 +14,9 @@ use tg_core::files::{
     resolve_readable_file_path, resolve_writable_file_path, roots_request_timeout,
     server_roots_fallback_enabled, server_roots_only_enabled,
 };
+use tg_core::outgoing::{FILE_LIMIT, SecretGuard};
 use tg_mcp::ToolContext;
+use tokio::io::AsyncReadExt as _;
 
 use crate::app::App;
 
@@ -139,8 +141,26 @@ pub(crate) async fn readable(
     tool: &str,
 ) -> Result<PathBuf, String> {
     let roots = effective_roots(ctx).await;
-    resolve_readable_file_path(raw_path, &roots, tool, allowlists())
-        .inspect_err(|e| crate::app::record_error(e))
+    let path = resolve_readable_file_path(raw_path, &roots, tool, allowlists())
+        .inspect_err(|e| crate::app::record_error(e))?;
+    if let Some(what) = secret_in_file(&ctx.state().outgoing, &path).await {
+        return Err(crate::app::secret_reply(tool, what));
+    }
+    Ok(path)
+}
+
+/// What secret a file holds that is about to be sent. A file that cannot be read is left to the
+/// tool, which reports why.
+async fn secret_in_file(guard: &SecretGuard, path: &Path) -> Option<&'static str> {
+    if !guard.enabled() {
+        return None;
+    }
+    let mut head = Vec::new();
+    if let Ok(file) = tokio::fs::File::open(path).await {
+        let limit = u64::try_from(FILE_LIMIT).unwrap_or(u64::MAX);
+        let _ = file.take(limit).read_to_end(&mut head).await;
+    }
+    guard.find_in_file(path, &head)
 }
 
 /// The path a tool writes to: the given path or the default file name under the download

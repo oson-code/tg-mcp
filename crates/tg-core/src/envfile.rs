@@ -206,13 +206,14 @@ fn create_private_dir(dir: &Path) -> io::Result<()> {
 /// Variables `./.env` may not set while a per-user settings file exists. Every
 /// `TELEGRAM_SESSION_STRING*` (`TELEGRAM_SESSION_STRINGS` included) and `TELEGRAM_SESSION_NAME*`
 /// variable is protected as well.
-pub const PROTECTED: [&str; 22] = [
+pub const PROTECTED: [&str; 23] = [
     "TELEGRAM_API_ID",
     "TELEGRAM_API_HASH",
     "TELEGRAM_ALLOWED_CHAT_IDS",
     "TELEGRAM_BLOCKED_CHAT_IDS",
     "TELEGRAM_READ_STATUS_CHAT_IDS",
     "TELEGRAM_EXPOSED_TOOLS",
+    "TELEGRAM_BLOCK_SECRETS",
     "TELEGRAM_ALLOWED_ROOTS",
     "TELEGRAM_TRANSCRIBE_OPENAI_URL",
     "TELEGRAM_TRANSCRIBE_OPENAI_API_KEY",

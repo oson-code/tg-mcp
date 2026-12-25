@@ -27,6 +27,7 @@ pub mod floodgate;
 pub mod format;
 pub mod ids;
 pub mod json;
+pub mod outgoing;
 pub mod peer_text;
 pub mod policy;
 pub mod sanitize;

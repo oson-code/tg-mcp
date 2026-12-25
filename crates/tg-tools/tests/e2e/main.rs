@@ -27,6 +27,7 @@ mod media;
 mod messages;
 mod other;
 mod policy;
+mod secrets;
 
 use std::process::Command;
 

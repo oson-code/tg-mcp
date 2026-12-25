@@ -217,6 +217,7 @@ async fn messages_after_a_checkpoint_come_oldest_first() {
         .collect();
     assert_eq!(texts, ["four", "five"]);
     assert_eq!(out["has_more"], false);
+    assert_eq!(out["note"], tg_core::outgoing::UNTRUSTED_NOTE);
     let req = h.sent_once("messages.getHistory");
     assert_eq!(req["peer"], input_peer(ALICE));
     assert_eq!(req["offset_id"], 4);

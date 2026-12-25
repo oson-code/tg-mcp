@@ -31,6 +31,7 @@ services:
       TELEGRAM_MCP_OAUTH_REDIRECTS: ${TELEGRAM_MCP_OAUTH_REDIRECTS:-}
       TELEGRAM_MCP_SIGN_IN_DAYS: ${TELEGRAM_MCP_SIGN_IN_DAYS:-}
       TELEGRAM_EXPOSED_TOOLS: ${TELEGRAM_EXPOSED_TOOLS:-all}
+      TELEGRAM_BLOCK_SECRETS: ${TELEGRAM_BLOCK_SECRETS:-1}
       TELEGRAM_MEDIA_BASE_URL: https://${DOMAIN}
       # Only the proxy reaches these ports, so the client address it reports can be believed.
       TELEGRAM_MCP_TRUST_PROXY: "1"

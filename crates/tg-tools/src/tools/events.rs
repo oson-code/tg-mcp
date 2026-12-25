@@ -10,6 +10,7 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use tg_client::{Entity, PeerRef};
 use tg_core::json::dumps_value;
+use tg_core::outgoing::UNTRUSTED_NOTE;
 use tg_core::policy::{ChatIdent, PolicyAction};
 use tg_core::sanitize::sanitize_name;
 use tg_mcp::{Args, RegistryError, ToolContext, ToolError, ToolRegistry};
@@ -275,6 +276,7 @@ fn burst_summary(chat_id: i64, rec: &Pending) -> Map<String, Value> {
         .saturating_duration_since(rec.first_ts)
         .as_secs_f64();
     m.insert("burst_seconds".into(), json!(round2(burst)));
+    m.insert("note".into(), json!(UNTRUSTED_NOTE));
     m
 }
 
@@ -352,7 +354,9 @@ async fn wait_for_new_message(ctx: ToolContext<App>, args: Args) -> Result<Strin
                 .collect()
         };
         if !chats.is_empty() {
-            return Ok(dumps_value(&json!({"event": true, "pending_chats": chats})));
+            return Ok(dumps_value(&json!({
+                "event": true, "pending_chats": chats, "note": UNTRUSTED_NOTE
+            })));
         }
         let now = Instant::now();
         if now >= deadline {
@@ -838,6 +842,7 @@ async fn wait_for_events(ctx: ToolContext<App>, args: Args) -> Result<String, To
                     ("gap", json!(gap)),
                     ("last_seq", last),
                     ("events", Value::Array(picked)),
+                    ("note", json!(UNTRUSTED_NOTE)),
                 ],
             ));
         }
@@ -1025,6 +1030,7 @@ async fn get_messages_after(ctx: ToolContext<App>, args: Args) -> Result<String,
                 json!(i64::try_from(h.fetched_ids.len()).unwrap_or(i64::MAX) >= limit),
             );
             payload.insert("messages".into(), Value::Array(h.records));
+            payload.insert("note".into(), json!(UNTRUSTED_NOTE));
             if !h.topics.is_empty() {
                 payload.insert("topics".into(), Value::Object(h.topics));
             }

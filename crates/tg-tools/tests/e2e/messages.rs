@@ -737,6 +737,13 @@ async fn edit_message_reports_other_errors() {
 #[ignore = "run by the sandbox test"]
 async fn forward_messages_plain() {
     let h = Harness::new().await;
+    h.tg.on(
+        "messages.getMessages",
+        &messages_json(vec![
+            message_json(1, &peer_user(ALICE), "a"),
+            message_json(2, &peer_user(ALICE), "b"),
+        ]),
+    );
     forward_answer(&h.tg, peer_user(BOB), 500);
     let out = h
         .call(
@@ -760,6 +767,13 @@ async fn forward_messages_plain() {
 #[ignore = "run by the sandbox test"]
 async fn forward_messages_with_options() {
     let h = Harness::new().await;
+    h.tg.on(
+        "messages.getMessages",
+        &messages_json(vec![
+            message_json(1, &peer_user(ALICE), "a"),
+            message_json(2, &peer_user(ALICE), "b"),
+        ]),
+    );
     forward_answer(&h.tg, peer_channel(SUPERGROUP), 900);
     let out = h
         .call(
@@ -808,6 +822,13 @@ async fn forward_messages_needs_ids() {
 #[ignore = "run by the sandbox test"]
 async fn forward_messages_reports_telegram_errors() {
     let h = Harness::new().await;
+    h.tg.on(
+        "messages.getMessages",
+        &messages_json(vec![
+            message_json(1, &peer_user(ALICE), "a"),
+            message_json(2, &peer_user(ALICE), "b"),
+        ]),
+    );
     h.tg.fail("messages.forwardMessages", 400, "CHAT_FORWARDS_RESTRICTED");
     let out = h
         .call(
@@ -861,6 +882,10 @@ async fn forward_message_expands_an_album() {
             album(5),
             message_json(6, &peer_user(ALICE), "x"),
         ]),
+    );
+    h.tg.once(
+        "messages.getMessages",
+        &messages_json(vec![album(3), album(4), album(5)]),
     );
     forward_answer(&h.tg, peer_user(BOB), 600);
     let out = h

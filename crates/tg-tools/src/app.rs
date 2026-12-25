@@ -10,6 +10,7 @@ use tg_client::{Entity, PeerRef, ResolveError};
 use tg_core::aliases::{AliasStore, Aliases, fuzzy_aliases_enabled};
 use tg_core::errors::{CodePrefix, Failure, format_error};
 use tg_core::ids::{Entity as CoreEntity, EntityKind};
+use tg_core::outgoing::SecretGuard;
 use tg_core::policy::{
     ChatIdent, ChatPolicy, PolicyAction, blocked_message, is_blocklist_param, is_chat_param,
     topic_limited_tool_message,
@@ -148,6 +149,45 @@ fn blocked_argument(app: &App, tool: &str, args: &Args) -> Option<String> {
     None
 }
 
+/// The tool that leaves text for the account owner to send, so a secret in it goes nowhere.
+const DRAFT_TOOL: &str = "save_draft";
+
+/// Whether the outgoing check covers a tool: every tool that changes something, drafts aside. A
+/// tool missing from the catalog is covered too.
+fn sends(tool: &str) -> bool {
+    tool != DRAFT_TOOL
+        && tg_mcp::Catalog::embedded()
+            .ok()
+            .and_then(|catalog| catalog.get(tool).map(|t| !t.read_only()))
+            .unwrap_or(true)
+}
+
+/// What secret a value or anything inside it holds, field names aside.
+fn secret_in(guard: &SecretGuard, value: &Value) -> Option<&'static str> {
+    match value {
+        Value::String(text) => guard.find(text),
+        Value::Array(items) => items.iter().find_map(|v| secret_in(guard, v)),
+        Value::Object(fields) => fields.values().find_map(|v| secret_in(guard, v)),
+        _ => None,
+    }
+}
+
+/// The refusal for something that holds `what`, as an error reply of the running call.
+pub(crate) fn secret_reply(tool: &str, what: &str) -> String {
+    tracing::warn!(tool, what, "refused to send a secret");
+    let text = privacy_reply(tool, &tg_core::outgoing::refusal(what));
+    record_error(&text);
+    text
+}
+
+/// The refusal for a call that would send a secret, checked on its arguments before the tool
+/// runs. Files and forwarded messages are checked where the tools read them.
+fn secret_argument(app: &App, tool: &str, args: &Args) -> Option<String> {
+    let mut values = args.as_map().values();
+    let what = values.find_map(|value| secret_in(&app.outgoing, value))?;
+    Some(secret_reply(tool, what))
+}
+
 /// Wraps every handler so it runs with the per-call state that `with_account` and
 /// `error_reply` use for the flood gate.
 #[must_use]
@@ -160,6 +200,7 @@ pub fn with_call_scope(reg: &ToolRegistry<App>) -> ToolRegistry<App> {
             continue;
         };
         let tool = name.clone();
+        let sends = sends(&name);
         let wrapped = move |ctx: ToolContext<App>, args: Args| {
             let handler = std::sync::Arc::clone(&handler);
             let tool_name = tool.clone();
@@ -171,6 +212,9 @@ pub fn with_call_scope(reg: &ToolRegistry<App>) -> ToolRegistry<App> {
             };
             CALL.scope(scope, async move {
                 if let Some(refusal) = blocked_argument(ctx.state(), &tool_name, &args) {
+                    return Ok(ToolOutput::Error(refusal));
+                }
+                if sends && let Some(refusal) = secret_argument(ctx.state(), &tool_name, &args) {
                     return Ok(ToolOutput::Error(refusal));
                 }
                 // Error replies are reported as errors (`isError`).
@@ -201,6 +245,8 @@ pub struct App {
     pub fuzzy: bool,
     /// The local flood gate and circuit breaker (`TELEGRAM_FLOODGATE`).
     pub floodgate: Arc<std::sync::Mutex<Floodgate>>,
+    /// Keeps secrets out of what apps send (`TELEGRAM_BLOCK_SECRETS`).
+    pub outgoing: SecretGuard,
 }
 
 impl std::fmt::Debug for App {
@@ -212,11 +258,12 @@ impl std::fmt::Debug for App {
 }
 
 // TODO(assumption A-005): apps on a hosted server cannot read Telegram's login codes
-//   Assumed:   no app needs the chat "Telegram" (777000), where login codes arrive.
-//   Question:  Should apps connected to the hosted server be able to read Telegram's service chat?
+//   Assumed:   nobody needs the chat "Telegram" (777000), where login codes arrive, on a server.
+//   Question:  Should apps, or the Messages tab, show Telegram's service chat on a hosted server?
 //   Key points:
-//     - An app that reads a code can log in elsewhere, and signing the app out does not end that.
-//     - Only this block and its row in docs/hosting.md change. Local use is not affected.
+//     - Whoever reads a code can log in elsewhere, and no passcode change ends that login.
+//     - Only this block, `hides` of the Messages tab and docs/hosting.md change. Local use
+//       is not affected.
 //     - Who can answer: the project owner.
 /// The chat in which Telegram sends login codes.
 const LOGIN_CODES: &str = "777000";
@@ -253,6 +300,7 @@ impl App {
             aliases,
             fuzzy,
             floodgate,
+            outgoing: SecretGuard::from_env(&get),
         }
     }
 

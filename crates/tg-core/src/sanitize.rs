@@ -28,7 +28,7 @@ pub const TRUNCATION_MARKER: &str = "... [truncated]";
 const ZWNJ: char = '\u{200c}';
 const ZWJ: char = '\u{200d}';
 
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     matches!(
         c,
         '\u{200b}'..='\u{200f}'

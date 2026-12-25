@@ -153,7 +153,7 @@ fn is_gif(msg: &Message) -> bool {
 }
 
 /// The file name of the attached document (documents only).
-fn file_name(msg: &Message) -> Option<&str> {
+pub(super) fn file_name(msg: &Message) -> Option<&str> {
     if has_photo(msg) && !matches!(media(msg), Some(enums::MessageMedia::Document(_))) {
         // `msg.file` wraps the photo first; a photo has no file name.
         return None;

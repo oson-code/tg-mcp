@@ -46,13 +46,26 @@ Guesses made while building this project that still need a real answer. Each ID 
 - **Raised:** 2026-12-25
 
 ### A-005 — apps on a hosted server cannot read Telegram's login codes
-- **Where:** `crates/tg-tools/src/app.rs` (`LOGIN_CODES`, test), `docs/hosting.md`
-- **Assumed:** no app needs the chat "Telegram" (777000), where login codes arrive.
-- **Question:** Should apps connected to the hosted server be able to read Telegram's service chat?
+- **Where:** `crates/tg-tools/src/app.rs` (`LOGIN_CODES`, test),
+  `crates/tg-login/src/web/messenger/mod.rs` (`LOGIN_CODES`), `docs/hosting.md`
+- **Assumed:** nobody needs the chat "Telegram" (777000), where login codes arrive, on a server.
+- **Question:** Should apps, or the Messages tab, show Telegram's service chat on a hosted server?
 - **Key points:**
-  - An app that reads a code can log in elsewhere, and signing the app out does not end that.
-  - Only this block and its row in docs/hosting.md change. Local use is not affected.
+  - Whoever reads a code can log in elsewhere, and no passcode change ends that login.
+  - Only this block, `hides` of the Messages tab and docs/hosting.md change. Local use is not
+    affected.
   - Who can answer: the project owner.
+- **Raised:** 2026-12-25
+
+### A-006 — what counts as a secret in outgoing messages
+- **Where:** `crates/tg-core/src/outgoing.rs` (`SecretGuard`)
+- **Assumed:** keys, tokens, login sessions, login codes, links with a password, and lines such as
+  "password: Abc123". Card numbers, phone numbers and addresses are not blocked.
+- **Question:** Which other things must an assistant never send, card numbers for example?
+- **Key points:**
+  - Something missing here is held back only by the assistant's own judgement.
+  - Something too common here blocks messages the owner asked for; they stay as drafts.
+  - Only this module changes. Who can answer: the project owner.
 - **Raised:** 2026-12-25
 
 ## Resolved

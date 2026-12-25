@@ -16,8 +16,9 @@ use tg_mcp::{Args, RegistryError, ToolContext, ToolError, ToolRegistry};
 use tl_api::{enums, functions, types};
 
 use super::common::{chat_arg, raw_arg};
+use super::render::file_name;
 use crate::app::{
-    App, Target, account_arg, core_entity, error_reply, resolve_entity, with_account,
+    App, Target, account_arg, core_entity, error_reply, resolve_entity, secret_reply, with_account,
 };
 use crate::runtime::Account;
 
@@ -36,6 +37,8 @@ const TYPING_OPERATION_TIMEOUT: Duration = Duration::from_secs(50);
 const TYPING_CLEANUP_TIMEOUT: Duration = Duration::from_secs(3);
 
 const FORWARD_BLOCKED: &str = "Forwarding from this chat is blocked by TELEGRAM_BLOCKED_CHAT_IDS.";
+/// The account that sends Telegram's login codes.
+const LOGIN_CODES: i64 = 777_000;
 const TOPIC_ID_ERROR: &str = "Error: topic_id must be a positive integer.";
 
 /// Registers the tools of this file.
@@ -593,6 +596,10 @@ async fn forward_message_body(
         }
     }
 
+    if let Some(what) = check_forward(app, acc, &from_entity, &ids).await? {
+        return Ok(secret_reply("forward_message", what));
+    }
+
     let mut destination_note = String::new();
     if topic_id.is_some() || !send_as.is_null() || drop_author || silent || copy.any() {
         let opts = RouteOpts {
@@ -628,6 +635,55 @@ async fn forward_message_body(
         format!("{count} messages forwarded from {from} to {to}.")
     };
     Ok(summary + &destination_note)
+}
+
+/// What secret the messages hold, by their text and file names; anything from the chat with
+/// Telegram's login codes counts as one. Outside channels a message id is unique in the whole
+/// account, so an id of another chat (a blocked one, say) is refused: Telegram might take it.
+async fn check_forward(
+    app: &App,
+    acc: &Account,
+    source: &Entity,
+    ids: &[i64],
+) -> Result<Option<&'static str>, Fail> {
+    let guarded = app.outgoing.enabled();
+    if guarded && matches!(source, Entity::User(_)) && core_entity(source).id == LOGIN_CODES {
+        return Ok(Some("a message of the chat with Telegram's login codes"));
+    }
+    for part in ids.chunks(FORWARD_MESSAGES_CHUNK) {
+        let messages = acc
+            .client
+            .get_messages_by_id(Some(peer_of(source)), &tl_ids(part)?)
+            .await?;
+        let here: Vec<i64> = messages
+            .iter()
+            .flatten()
+            .map(|m| i64::from(m.id()))
+            .collect();
+        let missing: Vec<i64> = part
+            .iter()
+            .copied()
+            .filter(|id| !here.contains(id))
+            .collect();
+        if !is_channel(source) && !missing.is_empty() {
+            return Err(Fail::Tool(format!(
+                "Source message IDs not found in this chat: {}. Nothing was forwarded.",
+                list_str(&missing)
+            )));
+        }
+        for message in messages.iter().flatten().filter(|_| guarded) {
+            let named = file_name(message)
+                .is_some_and(|n| tg_core::outgoing::secret_file_name(std::path::Path::new(n)));
+            let found = app
+                .outgoing
+                .find(message.text())
+                .or(named.then_some("keys, passwords or a login session, going by its name"));
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Splits the IDs into requests of at most 100 that never split the selected messages of one
@@ -790,6 +846,9 @@ async fn forward_messages_body(
         noforwards: copy.noforwards,
         schedule_date: copy.schedule_date,
     };
+    if let Some(what) = check_forward(app, acc, &from_entity, ids).await? {
+        return Ok(secret_reply("forward_messages", what));
+    }
     let batches = forward_batches(acc, &from_entity, ids).await?;
     for batch in batches {
         if routed {
