@@ -60,10 +60,10 @@
         <p class="hero__lead">Run it once on your own server. Claude on the web, on your phone and in the terminal then reads, searches and writes in the chats you choose, behind a passcode only you know.</p>
         <div class="hero__install">
           <div class="oneliner">
-            <code>git clone https://github.com/oson-code/tg-mcp.git</code>
-            <button type="button" class="copy" data-copy aria-label="Copy the clone command">Copy</button>
+            <code>curl -fsSL https://tg-mcp.osoncode.uz/server.sh | sh</code>
+            <button type="button" class="copy" data-copy aria-label="Copy the install command">Copy</button>
           </div>
-          <p class="hero__then">Free and open source. <a href="#setup">Two more commands and it runs</a></p>
+          <p class="hero__then">Free and open source. The ready image is downloaded, nothing is compiled. <a href="#setup">How it works</a></p>
         </div>
         <p class="hero__works">Works with Claude on the web, desktop, iOS and Android, with Claude Code, and with any app that connects to an MCP server by its address.</p>
       </div>
@@ -117,12 +117,9 @@
         <ol class="steps">
           <li>
             <h3>Start it</h3>
-            <div class="install"><div class="code"><pre><code>git clone https://github.com/oson-code/tg-mcp.git
-cd tg-mcp
-./deploy/setup.sh tg.example.com
-docker compose up -d --build</code></pre><button type="button" class="copy" data-copy>Copy</button></div></div>
-            <p>The script makes two random passcodes and shows them once: one for the setup page, one for your AI apps. HTTPS certificates are fetched and renewed for you.</p>
-            <p class="steps__note">Already running nginx, Traefik or Caddy? <a href="https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md#behind-a-proxy-you-already-run">Keep it and add one site</a>.</p>
+            <div class="install"><div class="code"><pre><code>curl -fsSL https://tg-mcp.osoncode.uz/server.sh | sh</code></pre><button type="button" class="copy" data-copy>Copy</button></div></div>
+            <p>It asks for your domain, starts the ready Docker image and shows two random passcodes: one for the setup page, one for your AI apps. HTTPS certificates are fetched and renewed for you.</p>
+            <p class="steps__note">Rather run <code>docker compose up</code> yourself? <a href="https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md#set-up">Here is every step</a>. Already running nginx, Traefik or Caddy? <a href="https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md#behind-a-proxy-you-already-run">Keep it and add one site</a>.</p>
           </li>
           <li>
             <h3>Log in to Telegram</h3>
@@ -499,7 +496,7 @@ docker compose up -d --build</code></pre><button type="button" class="copy" data
         </details>
         <details>
           <summary>Can I run it on my own computer instead?</summary>
-          <p>Yes, and then you do not need a server or passcodes. The original project, <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs">telegram-mcp-rs</a>, has ready-made downloads for macOS, Linux and Windows.</p>
+          <p>Yes, and then you do not need a server or passcodes. Run <code>curl -fsSL https://tg-mcp.osoncode.uz/install.sh | sh</code> on macOS or Linux, or <code>irm https://tg-mcp.osoncode.uz/install.ps1 | iex</code> in PowerShell on Windows, and then <code>telegram-mcp-login --web</code>.</p>
         </details>
       </div>
     </div>
@@ -515,6 +512,7 @@ docker compose up -d --build</code></pre><button type="button" class="copy" data
     </div>
     <ul class="foot__links" aria-label="Project">
       <li><a href="https://github.com/oson-code/tg-mcp">Source</a></li>
+      <li><a href="https://github.com/oson-code/tg-mcp/releases/latest">Download</a></li>
       <li><a href="https://github.com/oson-code/tg-mcp/blob/main/CHANGELOG.md">Changelog</a></li>
       <li><a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs">Original project</a></li>
     </ul>

@@ -221,7 +221,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
           SETUP: ${{ matrix.setup }}
         run: |
-          if command -v shellcheck >/dev/null; then shellcheck site/install.sh .github/scripts/*.sh; fi
+          if command -v shellcheck >/dev/null; then shellcheck site/*.sh deploy/setup.sh .github/scripts/*.sh; fi
           if [ -n "$IMAGE" ]; then
             docker run --rm -v "$PWD:/repo:ro" -w /repo -e TARGET -e SETUP "$IMAGE" \
               sh -c 'eval "$SETUP" && sh .github/scripts/test-install.sh "$TARGET"'

@@ -41,7 +41,8 @@ jobs:
           mkdir -p _site/fonts
           cp site/index.html site/site.css site/site.js site/tokens.css \
              site/favicon.ico site/favicon.png site/apple-touch-icon.png \
-             site/robots.txt site/sitemap.xml _site/
+             site/robots.txt site/sitemap.xml \
+             site/server.sh site/install.sh site/install.ps1 _site/
           cp -r site/img _site/img
           cp site/fonts/*.woff2 _site/fonts/
       - uses: actions/upload-pages-artifact@v4

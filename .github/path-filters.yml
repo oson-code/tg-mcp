@@ -12,6 +12,7 @@ rust: &rust
   - 'deny.toml'
 site:
   - 'site/**'
+  - 'deploy/setup.sh'
   # The tool table on the page is generated from the catalog and the handler modules.
   - 'crates/tg-mcp/data/tools.json'
   - 'crates/tg-tools/src/tools/**'
