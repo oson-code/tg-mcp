@@ -62,7 +62,27 @@ impl InitParams {
     /// `invokeWithLayer(LAYER, initConnection(..., query))`.
     #[must_use]
     pub fn wrap<X: Serializable + Clone>(&self, query: X) -> Vec<u8> {
-        let init = functions::InitConnection {
+        functions::InvokeWithLayer {
+            layer: tl_api::LAYER,
+            query: self.init(query),
+        }
+        .to_bytes()
+    }
+
+    /// [`Self::wrap`] for a connection that is not to receive updates.
+    #[must_use]
+    pub fn wrap_quiet<X: Serializable + Clone>(&self, query: X) -> Vec<u8> {
+        functions::InvokeWithLayer {
+            layer: tl_api::LAYER,
+            query: functions::InvokeWithoutUpdates {
+                query: self.init(query),
+            },
+        }
+        .to_bytes()
+    }
+
+    fn init<X: Serializable + Clone>(&self, query: X) -> functions::InitConnection<X> {
+        functions::InitConnection {
             api_id: self.api_id,
             device_model: self.device_model.clone(),
             system_version: self.system_version.clone(),
@@ -78,12 +98,7 @@ impl InitParams {
             }),
             params: None,
             query,
-        };
-        functions::InvokeWithLayer {
-            layer: tl_api::LAYER,
-            query: init,
         }
-        .to_bytes()
     }
 }
 
@@ -149,6 +164,9 @@ pub struct ClientConfig {
     pub session: session::Config,
     /// DC to start with when the store has none.
     pub default_dc: i32,
+    /// Sends every request as `invokeWithoutUpdates`. Telegram sends updates to the connection
+    /// that made the last request, so another program with the same session keeps getting them.
+    pub without_updates: bool,
 }
 
 impl ClientConfig {
@@ -161,6 +179,7 @@ impl ClientConfig {
             sender: tg_mtsender::Config::default(),
             session: session::Config::default(),
             default_dc: 2,
+            without_updates: false,
         }
     }
 }
@@ -372,6 +391,16 @@ impl<N: Network, S: Store> Client<N, S> {
         body: Vec<u8>,
         opts: CallOpts,
     ) -> Result<Vec<u8>, Error> {
+        let body = if self.inner.cfg.without_updates {
+            let mut quiet =
+                functions::InvokeWithoutUpdates::<functions::help::GetConfig>::CONSTRUCTOR_ID
+                    .to_le_bytes()
+                    .to_vec();
+            quiet.extend_from_slice(&body);
+            quiet
+        } else {
+            body
+        };
         let mut migrations = 0u32;
         loop {
             let conn = self.home().await?;
@@ -583,7 +612,11 @@ impl<N: Network, S: Store> Client<N, S> {
             &mut OsRng,
         );
         let mut scfg = inner.cfg.sender.clone();
-        scfg.init_request = Some(inner.cfg.init.wrap(functions::help::GetConfig));
+        scfg.init_request = Some(if inner.cfg.without_updates {
+            inner.cfg.init.wrap_quiet(functions::help::GetConfig)
+        } else {
+            inner.cfg.init.wrap(functions::help::GetConfig)
+        });
         let (sender, mut events, _task) = tg_mtsender::spawn(connector, session, scfg);
 
         // The first answer to initConnection decides whether this DC is usable.
