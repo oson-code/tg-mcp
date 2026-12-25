@@ -211,13 +211,27 @@ impl std::fmt::Debug for App {
     }
 }
 
+// TODO(assumption A-005): apps on a hosted server cannot read Telegram's login codes
+//   Assumed:   no app needs the chat "Telegram" (777000), where login codes arrive.
+//   Question:  Should apps connected to the hosted server be able to read Telegram's service chat?
+//   Key points:
+//     - An app that reads a code can log in elsewhere, and signing the app out does not end that.
+//     - Only this block and its row in docs/hosting.md change. Local use is not affected.
+//     - Who can answer: the project owner.
+/// The chat in which Telegram sends login codes.
+const LOGIN_CODES: &str = "777000";
+
 impl App {
     /// Builds the state from the environment.
     #[must_use]
     pub fn from_env(accounts: Accounts, get: impl Fn(&str) -> Option<String>) -> Self {
+        let mut blocked = get("TELEGRAM_BLOCKED_CHAT_IDS").unwrap_or_default();
+        if tg_mcp::settings::signs_in(&get) {
+            blocked = format!("{LOGIN_CODES},{blocked}");
+        }
         let policy = ChatPolicy::new(
             get("TELEGRAM_ALLOWED_CHAT_IDS").as_deref(),
-            get("TELEGRAM_BLOCKED_CHAT_IDS").as_deref(),
+            Some(&blocked),
             get("TELEGRAM_READ_STATUS_CHAT_IDS").as_deref(),
         );
         // HOME, else USERPROFILE, else LOCALAPPDATA (Windows rarely sets HOME).
@@ -899,6 +913,27 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TODO(assumption A-005): see ASSUMPTIONS.md
+    #[test]
+    fn apps_on_a_hosted_server_cannot_read_login_codes() {
+        let blocked = |pairs: &[(&str, &str)], chat: i64| {
+            let app = App::from_env(Accounts::default(), |k| {
+                let found = pairs.iter().find(|(n, _)| *n == k);
+                found.map(|(_, v)| (*v).to_owned())
+            });
+            app.policy
+                .is_blocked(Some(tg_core::policy::ChatIdent::Int(chat)), None)
+        };
+        let own = ("TELEGRAM_BLOCKED_CHAT_IDS", "5");
+        let hosted = ("TELEGRAM_MCP_PASSCODE", "correct horse battery");
+        assert!(blocked(&[hosted], 777_000));
+        assert!(blocked(&[hosted, own], 777_000));
+        assert!(blocked(&[hosted, own], 5));
+        assert!(!blocked(&[hosted, own], 6));
+        // On one's own computer nothing changes.
+        assert!(!blocked(&[own], 777_000));
+    }
 
     #[test]
     fn refusals_count_as_error_replies() {
