@@ -72,7 +72,7 @@
 
   .tab {
     display: flex;
-    flex: 1;
+    flex: 1 1 auto;
     justify-content: center;
     min-width: 0;
     height: 3rem;
@@ -125,6 +125,17 @@
 
   .tab[aria-selected='true'] .name::after {
     transform: scaleX(1);
+  }
+
+  /* Five names have to fit the narrowest phones. */
+  @media (max-width: 22rem) {
+    .tabs {
+      padding: 0 0.25rem;
+    }
+
+    .tab {
+      font-size: 0.875rem;
+    }
   }
 
   .dot {

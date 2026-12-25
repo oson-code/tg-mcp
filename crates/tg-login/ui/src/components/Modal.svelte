@@ -23,10 +23,14 @@
     if (!open) return;
     previous = document.activeElement;
     const keydown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onclose();
+      if (e.key === 'Escape') {
+        // Only the dialog closes, not what is behind it.
+        e.stopPropagation();
+        onclose();
+      }
       if (e.key === 'Tab' && dialog) {
         const items = dialog.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ':is(button, input, textarea, a[href], [tabindex]):not(:disabled, [tabindex="-1"])',
         );
         const first = items[0];
         const last = items[items.length - 1];
@@ -40,7 +44,12 @@
       }
     };
     document.addEventListener('keydown', keydown);
-    queueMicrotask(() => dialog?.querySelector<HTMLElement>('.body input, .body button, .footer button')?.focus());
+    queueMicrotask(() =>
+      (
+        dialog?.querySelector<HTMLElement>('[data-autofocus]') ??
+        dialog?.querySelector<HTMLElement>('.body input, .body button, .footer button')
+      )?.focus(),
+    );
     return () => {
       document.removeEventListener('keydown', keydown);
       if (previous instanceof HTMLElement) previous.focus();

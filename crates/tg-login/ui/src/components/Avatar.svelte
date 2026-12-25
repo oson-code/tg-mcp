@@ -5,8 +5,18 @@
     title,
     id = 0,
     size = 3.375,
+    photo = null,
     icon,
-  }: { title: string; id?: number; size?: number; icon?: Snippet } = $props();
+  }: {
+    title: string;
+    id?: number;
+    size?: number;
+    photo?: string | null;
+    icon?: Snippet;
+  } = $props();
+
+  // A picture that cannot be loaded leaves the initials.
+  let broken = $state<string | null>(null);
 
   // The seven peer colours, picked from the id the way the Telegram apps do.
   const color = $derived((Math.abs(Number(id)) % 7) + 1);
@@ -33,11 +43,15 @@
     {@render icon()}
   {:else}
     {initials}
+    {#if photo && photo !== broken}
+      <img src={photo} alt="" loading="lazy" onerror={() => (broken = photo)} />
+    {/if}
   {/if}
 </span>
 
 <style>
   .avatar {
+    position: relative;
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
@@ -50,6 +64,15 @@
     font-weight: 500;
     line-height: 1;
     user-select: none;
+  }
+
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
   }
 
   .avatar :global(svg) {

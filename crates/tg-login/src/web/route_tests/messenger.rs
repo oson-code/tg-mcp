@@ -1,5 +1,8 @@
 //! The Messages tab, against a scripted Telegram.
 
+use futures::StreamExt as _;
+use std::time::Duration;
+
 use super::*;
 
 const PIECE: usize = 512 * 1024;
@@ -336,6 +339,10 @@ async fn writing_goes_to_telegram_as_typed() {
                  "date": 1_700_000_031 }),
     );
     tg.on("messages.deleteMessages", &done);
+    tg.on(
+        "messages.getMessages",
+        &found(&json!([text(31, &user(89), Some(77), "hi there")])),
+    );
     tg.on("messages.readHistory", &done);
     tg.on("messages.sendReaction", &updates);
     tg.fail("messages.editMessage", 400, "MESSAGE_NOT_MODIFIED");
@@ -718,6 +725,10 @@ async fn uploads_reach_telegram_in_pieces() {
     assert_eq!(asked["media"]["attributes"][0]["file_name"], "notes ü.pdf");
     // What was sent is not sent twice.
     let (status, _) = page.post("/api/tg/send_media", body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(tg.sent("messages.sendMedia").len(), 1);
+    let unknown = json!({ "chat": 89, "items": [{ "upload": "none", "as": "file" }] });
+    let (status, _) = page.post("/api/tg/send_media", unknown).await;
     assert_eq!(status, StatusCode::CONFLICT);
 
     let (status, answer) = upload(&page, "empty", "", Vec::new()).await;
@@ -753,4 +764,209 @@ async fn pictures_go_out_as_an_album_and_files_on_their_own() {
     let alone = tg.sent_once("messages.sendMedia");
     assert_eq!(alone["media"]["attributes"][0]["file_name"], "b.zip");
     assert_eq!(alone["message"], "");
+}
+
+/// Reads the first `frames` parts of a file and keeps the answer open, as a paused video does.
+async fn paused(page: &Page, link: &str, frames: usize) -> axum::body::BodyDataStream {
+    let request = Request::builder()
+        .uri(link)
+        .header(header::HOST, HOST)
+        .body(Body::empty())
+        .unwrap();
+    let app = Arc::clone(&page.app);
+    let response = routes(app).oneshot(request).await.unwrap();
+    let mut body = response.into_body().into_data_stream();
+    for _ in 0..frames {
+        body.next().await.unwrap().unwrap();
+    }
+    body
+}
+
+#[tokio::test]
+async fn paused_downloads_do_not_hold_up_others() {
+    let size = 20 * PIECE;
+    let tg = telegram();
+    give_file(&tg, size);
+    let page = page(&tg).await;
+    let media = media_in_chat(&page, &tg, &document(size, "video/mp4", "trip.mp4")).await;
+    let link = media["src"].as_str().unwrap().to_owned();
+    let mut open = Vec::new();
+    for _ in 0..8 {
+        open.push(paused(&page, &link, 2).await);
+    }
+    let other = fetch(&page, &link, Some("bytes=0-9"));
+    let other = tokio::time::timeout(Duration::from_secs(5), other).await;
+    assert_eq!(other.unwrap().body, bytes_at(0, 10));
+    drop(open);
+}
+
+#[tokio::test]
+async fn an_id_of_another_chat_is_not_accepted() {
+    let tg = telegram();
+    tg.on("messages.getDialogs", &dialogs());
+    // Telegram finds messages of people by their id alone.
+    tg.on(
+        "messages.getMessages",
+        &found(&json!([text(
+            6,
+            &user(777_000),
+            Some(777_000),
+            "Login code: 12345"
+        )])),
+    );
+    let (page, cookie) = served(&tg).await;
+    let (_, list) = ask(&page, &cookie, "/api/tg/dialogs", json!({})).await;
+    assert_eq!(list["chats"][2]["top"], Value::Null, "{list}");
+    for (path, body) in [
+        ("forward", json!({ "chat": 89, "ids": [6], "to": 77 })),
+        (
+            "delete",
+            json!({ "chat": 89, "ids": [6], "everyone": true }),
+        ),
+    ] {
+        let (status, answer) = ask(&page, &cookie, &format!("/api/tg/{path}"), body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path}: {answer}");
+    }
+    // An answer to that message does not quote it.
+    let mut reply = text(12, &user(89), Some(77), "yes");
+    reply["reply_to"] = json!({ "_": "messageReplyHeader", "reply_to_msg_id": 6 });
+    tg.on("messages.getHistory", &found(&json!([reply])));
+    let (_, shown) = ask(&page, &cookie, "/api/tg/history", json!({ "chat": 89 })).await;
+    assert!(!shown.to_string().contains("12345"), "{shown}");
+    for method in ["messages.forwardMessages", "messages.deleteMessages"] {
+        assert_eq!(tg.sent(method), Vec::<Value>::new());
+    }
+}
+
+#[tokio::test]
+async fn a_message_goes_to_the_person_and_not_to_a_channel_with_the_same_number() {
+    let tg = telegram();
+    let mut all = dialogs();
+    let twin = json!({ "_": "channel", "id": 89, "access_hash": 5, "broadcast": true,
+                       "title": "Twin" });
+    all["chats"].as_array_mut().unwrap().push(twin);
+    tg.on("messages.getDialogs", &all);
+    tg.on(
+        "messages.sendMessage",
+        &json!({ "_": "updateShortSentMessage", "out": true, "id": 31, "pts": 1, "pts_count": 1,
+                 "date": 1_700_000_031 }),
+    );
+    let page = page(&tg).await;
+    page.post("/api/tg/dialogs", json!({})).await;
+    let body = json!({ "chat": 89, "text": "hi", "key": 1234 });
+    let (status, answer) = page.post("/api/tg/send", body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let asked = tg.sent_once("messages.sendMessage");
+    assert_eq!(asked["peer"]["_"], "inputPeerUser");
+    assert_eq!(asked["peer"]["user_id"], 89);
+    assert_eq!(asked["random_id"], 1234);
+
+    // The answer to the first try was lost: Telegram has the message already.
+    tg.fail("messages.sendMessage", 500, "RANDOM_ID_DUPLICATE");
+    let (status, answer) = page.post("/api/tg/send", body).await;
+    assert_eq!((status, &answer["id"]), (StatusCode::OK, &Value::Null));
+}
+
+#[tokio::test]
+async fn sending_again_leaves_out_the_files_that_arrived() {
+    let tg = telegram();
+    taken(&tg);
+    let page = page(&tg).await;
+    page.post("/api/tg/dialogs", json!({})).await;
+    let mut items = Vec::new();
+    for (name, kind) in [("a.jpg", "photo"), ("b.zip", "file")] {
+        let (_, up) = upload(&page, name, "image/jpeg", bytes_at(0, 10)).await;
+        items.push(json!({ "upload": up["id"], "as": kind }));
+    }
+    let updates = json!({ "_": "updates", "updates": [], "users": [], "chats": [], "date": 1 });
+    let tries = std::sync::atomic::AtomicUsize::new(0);
+    tg.on_fn("messages.sendMedia", move |_| {
+        // The picture arrives, then the file is refused once.
+        match tries.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+            1 => Reply::error(400, "CHAT_SEND_DOCS_FORBIDDEN"),
+            _ => Reply::tl(&updates),
+        }
+    });
+    let body = json!({ "chat": 89, "text": "look", "items": items });
+    let (status, answer) = page.post("/api/tg/send_media", body.clone()).await;
+    assert_ne!(status, StatusCode::OK);
+    assert!(
+        error(&answer).ends_with("1 of 2 files were sent. Send again for the rest."),
+        "{answer}"
+    );
+    tg.clear_requests();
+    let (status, answer) = page.post("/api/tg/send_media", body).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let rest = tg.sent_once("messages.sendMedia");
+    assert_eq!(rest["media"]["attributes"][0]["file_name"], "b.zip");
+    assert_eq!(rest["message"], "");
+}
+
+#[tokio::test]
+async fn editing_starts_from_the_formatting_of_the_message() {
+    let tg = telegram();
+    tg.on("messages.getDialogs", &dialogs());
+    let formatted = |id: i32, body: &str, entities: Value| {
+        let mut m = text(id, &user(89), Some(77), body);
+        m["entities"] = entities;
+        m
+    };
+    let bold = json!({ "_": "messageEntityBold", "offset": 0, "length": 2 });
+    let under = json!({ "_": "messageEntityUnderline", "offset": 0, "length": 2 });
+    let mention = json!({ "_": "messageEntityMention", "offset": 3, "length": 4 });
+    tg.on(
+        "messages.getHistory",
+        &found(&json!([
+            formatted(5, "hi there", json!([under])),
+            formatted(4, "call __init__ first", json!([])),
+            formatted(3, "hi there", json!([bold])),
+            formatted(2, "hi @bob", json!([mention])),
+            text(1, &user(89), Some(89), "**theirs**"),
+        ])),
+    );
+    tg.on(
+        "messages.editMessage",
+        &json!({ "_": "updates", "updates": [], "users": [], "chats": [], "date": 1 }),
+    );
+    let page = page(&tg).await;
+    page.post("/api/tg/dialogs", json!({})).await;
+    let (_, shown) = page.post("/api/tg/history", json!({ "chat": 89 })).await;
+    let edit = |id: i32| {
+        let all = shown["messages"].as_array().unwrap();
+        all.iter().find(|m| m["id"] == id).unwrap()["edit"].clone()
+    };
+    assert_eq!(edit(5), json!({ "text": "hi there", "loses": true }));
+    assert_eq!(
+        edit(4),
+        json!({ "text": "call __init__ first", "plain": true })
+    );
+    assert_eq!(edit(3), json!({ "text": "**hi** there", "loses": false }));
+    assert_eq!((edit(2), edit(1)), (Value::Null, Value::Null));
+
+    let body = json!({ "chat": 89, "id": 4, "text": "call __init__ last", "plain": true });
+    page.post("/api/tg/edit", body).await;
+    let asked = tg.sent_once("messages.editMessage");
+    assert_eq!(asked["message"], "call __init__ last");
+}
+
+#[tokio::test]
+async fn a_message_with_a_new_file_does_not_show_the_old_one() {
+    let tg = telegram();
+    give_file(&tg, 100);
+    let page = page(&tg).await;
+    let old = media_in_chat(&page, &tg, &document(100, "application/zip", "a.zip")).await;
+    let mut newer = document(100, "application/zip", "a.zip");
+    newer["document"]["id"] = json!(4242);
+    tg.on(
+        "messages.getMessages",
+        &found(&json!([with_media(12, &newer)])),
+    );
+    let new = media_in_chat(&page, &tg, &newer).await;
+    assert_ne!(old["src"], new["src"]);
+    let got = fetch(&page, new["src"].as_str().unwrap(), None).await;
+    assert_eq!(got.status, StatusCode::OK);
+    let asked = tg.sent_once("upload.getFile");
+    assert_eq!(asked["location"]["id"], 4242);
+    let got = fetch(&page, old["src"].as_str().unwrap(), None).await;
+    assert_eq!(got.status, StatusCode::NOT_FOUND);
 }

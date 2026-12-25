@@ -11,7 +11,7 @@
   import PhoneLogin from './screens/PhoneLogin.svelte';
   import CodeLogin from './screens/CodeLogin.svelte';
   import PasswordLogin from './screens/PasswordLogin.svelte';
-  import Setup from './screens/Setup.svelte';
+  import Setup, { openFirst } from './screens/Setup.svelte';
   import Finished from './screens/Finished.svelte';
   import Keychain from './screens/Keychain.svelte';
   import {
@@ -141,6 +141,8 @@
     replacing = false;
     toast(`Logged in as ${name || 'your account'}`);
     await refresh();
+    // What an assistant may see comes first after a login.
+    openFirst('access');
     screen = { name: 'setup' };
   }
 

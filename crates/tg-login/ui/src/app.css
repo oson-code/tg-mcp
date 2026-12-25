@@ -100,6 +100,20 @@
   --color-overlay: rgba(0, 0, 0, 0.4);
   --color-qr-dot: #000000;
 
+  --color-bubble: #ffffff;
+  --color-own: #eeffde;
+  --color-own-accent: #2f7d32;
+  --color-code: rgba(112, 117, 121, 0.12);
+  --color-service: rgba(60, 85, 60, 0.62);
+
+  --name-1: #cc4a3e;
+  --name-2: #b96a14;
+  --name-3: #7a56c9;
+  --name-4: #358a2c;
+  --name-5: #15807a;
+  --name-6: #2a78bd;
+  --name-7: #b8478c;
+
   --wallpaper-1: #dbddbb;
   --wallpaper-2: #6ba587;
   --wallpaper-3: #d5d88d;
@@ -144,6 +158,20 @@
   --color-shadow: rgba(0, 0, 0, 0.5);
   --color-overlay: rgba(0, 0, 0, 0.6);
   --color-qr-dot: #000000;
+
+  --color-bubble: #212121;
+  --color-own: #5b4fa8;
+  --color-own-accent: #d5ceff;
+  --color-code: rgba(255, 255, 255, 0.1);
+  --color-service: rgba(20, 20, 20, 0.72);
+
+  --name-1: #ff8a80;
+  --name-2: #ffb15c;
+  --name-3: #b9a1ff;
+  --name-4: #8fd982;
+  --name-5: #6ed8d0;
+  --name-6: #7cc3f7;
+  --name-7: #f49ccb;
 
   --wallpaper-1: #fec496;
   --wallpaper-2: #dd6cb9;

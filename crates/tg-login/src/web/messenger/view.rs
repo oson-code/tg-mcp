@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use serde_json::{Map, Value, json};
 use tg_client::dialogs::display_name;
 use tg_client::messages::{entity_map, marked_peer_id};
+use tg_client::text::markdown;
 use tg_client::{Entity, Message};
 use tl_api::{enums, types};
 
@@ -318,7 +319,10 @@ impl<'a> Views<'a> {
             ("mentions", json!(dialog.unread_mentions_count)),
             ("read_in", json!(dialog.read_inbox_max_id)),
             ("read_out", json!(dialog.read_outbox_max_id)),
-            ("top", json!(dialog.top_message)),
+            (
+                "top",
+                json!((!self.is_locked(id)).then_some(dialog.top_message)),
+            ),
             ("last", last),
         ] {
             view.insert(key.to_owned(), value);
@@ -390,6 +394,11 @@ impl<'a> Views<'a> {
         let entities = entities(m.entities.as_deref().unwrap_or_default());
         if !entities.is_empty() {
             set("entities", json!(entities));
+        }
+        if message.out()
+            && let Some(source) = source(&m.message, m.entities.as_deref().unwrap_or_default())
+        {
+            set("edit", source);
         }
         if let Some(enums::MessageReplyHeader::MessageReplyHeader(r)) = &m.reply_to
             && let Some(id) = r.reply_to_msg_id
@@ -674,6 +683,43 @@ fn best_sizes(sizes: &[enums::PhotoSize]) -> Option<[(&str, i32, i32, i32); 2]> 
     Some([full, preview])
 }
 
+/// How the text of an own message goes into the editor when that is not simply the text: with its
+/// formatting as Markdown, or marked as plain when its signs only look like Markdown. `loses`
+/// says that some of the formatting cannot be written that way.
+fn source(text: &str, entities: &[enums::MessageEntity]) -> Option<Value> {
+    use enums::MessageEntity as E;
+    let formatting: Vec<E> = entities
+        .iter()
+        .filter(|e| {
+            // Telegram finds these by itself.
+            !matches!(
+                e,
+                E::Url(_)
+                    | E::Email(_)
+                    | E::Phone(_)
+                    | E::Mention(_)
+                    | E::Hashtag(_)
+                    | E::Cashtag(_)
+                    | E::BotCommand(_)
+                    | E::BankCard(_)
+                    | E::Unknown(_)
+            )
+        })
+        .cloned()
+        .collect();
+    if formatting.is_empty() {
+        let (same, found) = markdown::parse(text);
+        let plain = !found.is_empty() || same != text.trim();
+        return plain.then(|| json!({ "text": text, "plain": true }));
+    }
+    let written = markdown::unparse(text, &formatting);
+    let (same, found) = markdown::parse(&written);
+    let kept = same == text
+        && found.len() == formatting.len()
+        && formatting.iter().all(|e| found.contains(e));
+    Some(json!({ "text": written, "loses": !kept }))
+}
+
 fn photo(
     photo: &enums::Photo,
     part: &str,
@@ -690,8 +736,14 @@ fn photo(
         ("h", json!(full.2)),
         ("size", json!(full.3)),
         ("name", json!(name)),
-        ("src", json!(link(&format!("{part}/{}", preview.0), &name))),
-        ("full", json!(link(&format!("{part}/{}", full.0), &name))),
+        (
+            "src",
+            json!(link(&format!("{part}/{}/{}", preview.0, p.id), &name)),
+        ),
+        (
+            "full",
+            json!(link(&format!("{part}/{}/{}", full.0, p.id), &name)),
+        ),
     ] {
         view.insert(key.to_owned(), value);
     }
@@ -798,7 +850,7 @@ fn document(
         .thumbs
         .as_deref()
         .and_then(best_sizes)
-        .map(|[_, preview]| link(&format!("doc/{}", preview.0), "preview.jpg"));
+        .map(|[_, preview]| link(&format!("doc/{}/{}", preview.0, doc.id), "preview.jpg"));
     let kind = if round { "round" } else { info.kind };
     let mut view = Map::new();
     for (key, value) in [
@@ -806,7 +858,7 @@ fn document(
         ("name", json!(name)),
         ("mime", json!(doc.mime_type)),
         ("size", json!(doc.size)),
-        ("src", json!(link("doc", &name))),
+        ("src", json!(link(&format!("doc//{}", doc.id), &name))),
         ("thumb", json!(thumb)),
         ("w", json!(info.w)),
         ("h", json!(info.h)),

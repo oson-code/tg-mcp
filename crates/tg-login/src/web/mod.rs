@@ -50,6 +50,8 @@ include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
 /// The page stops after this long without a request.
 const IDLE_LIMIT: Duration = Duration::from_hours(1);
+/// How long answers that are still on their way may take when the page stops.
+const LAST_ANSWERS: Duration = Duration::from_secs(3);
 /// How long connecting and logging out may each take before the page offers to remove the
 /// account locally.
 const LOGOUT_LIMIT: Duration = Duration::from_secs(15);
@@ -256,12 +258,26 @@ async fn serve(env: Env, mode: Mode) -> ExitCode {
     }
 
     let router = routes(Arc::clone(&app));
-    let shutdown = until_done(Arc::clone(&app));
+    let (stopping, stopped) = tokio::sync::oneshot::channel();
+    let shutdown = {
+        let app = Arc::clone(&app);
+        async move {
+            until_done(app).await;
+            let _ = stopping.send(());
+        }
+    };
     // The hosted page counts wrong passcodes per client address.
     let service = router.into_make_service_with_connect_info::<SocketAddr>();
-    let served = axum::serve(listener, service)
-        .with_graceful_shutdown(shutdown)
-        .await;
+    let pages = axum::serve(listener, service).with_graceful_shutdown(shutdown);
+    // A paused video or a long download would keep the program running for as long as it is open.
+    let too_long = async {
+        let _ = stopped.await;
+        tokio::time::sleep(LAST_ANSWERS).await;
+    };
+    let served = tokio::select! {
+        ended = pages.into_future() => ended,
+        () = too_long => Ok(()),
+    };
     release(&app).await;
     match served {
         Ok(()) => ExitCode::SUCCESS,
@@ -437,11 +453,12 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
     );
-    // Files from Telegram bring a stricter one.
+    // Files from Telegram bring a stricter one. `blob:` is for looking at a file before it is sent.
     h.entry(header::CONTENT_SECURITY_POLICY)
         .or_insert(HeaderValue::from_static(
-            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
-             connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; \
+             style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; \
+             base-uri 'none'; form-action 'none'",
         ));
     res
 }

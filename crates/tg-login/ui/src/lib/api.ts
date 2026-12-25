@@ -65,6 +65,41 @@ export const get = <T>(path: string) => call<T>('GET', path);
 export const post = <T>(path: string, body: unknown = {}) => call<T>('POST', path, body);
 export const hasToken = token !== '';
 
+/** Sends a file to the server, which passes it on to Telegram. Answers with its id. */
+export function upload(
+  file: File,
+  label: string,
+  onprogress: (part: number) => void,
+  signal: AbortSignal,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    // fetch() does not tell how much of a body was sent.
+    const request = new XMLHttpRequest();
+    const query = new URLSearchParams({ label, name: file.name, mime: file.type });
+    request.open('POST', `/api/tg/upload?${query}`);
+    request.setRequestHeader('x-setup-token', token);
+    request.setRequestHeader('content-type', 'application/octet-stream');
+    request.upload.onprogress = (e) => e.lengthComputable && onprogress(e.loaded / e.total);
+    request.onerror = () => reject(new ApiError('The upload was interrupted. Try again.', 0));
+    request.onabort = () => reject(new ApiError('The upload was cancelled.', 0));
+    request.onload = () => {
+      let data: { id?: string; error?: string; signed_out?: boolean } = {};
+      try {
+        data = JSON.parse(request.responseText) as typeof data;
+      } catch {
+        // A proxy in front of the server answered.
+      }
+      if (data.signed_out) location.replace('/');
+      if (request.status === 200 && data.id) resolve(data.id);
+      else if (request.status === 413 && !data.error)
+        reject(new ApiError('The web server in front of this page refuses files this large.', 413));
+      else reject(new ApiError(data.error ?? `The upload failed (${request.status}).`, request.status));
+    };
+    signal.addEventListener('abort', () => request.abort(), { once: true });
+    request.send(file);
+  });
+}
+
 export async function loadState(): Promise<State> {
   const state = await get<State>('/state');
   onServer = state.hosted !== null;

@@ -182,8 +182,15 @@ struct Chat {
 
 impl Chat {
     fn as_ref(&self) -> PeerRef<'static> {
-        PeerRef::Id(self.id)
+        exact(self.id)
     }
+}
+
+/// The chat with this marked id. A bare positive id could also name a channel or a group whose
+/// own number is the same.
+fn exact(id: i64) -> PeerRef<'static> {
+    let (bare, kind) = resolve_id(id);
+    PeerRef::Peer(kind, bare)
 }
 
 /// The input peer of a chat. A connection that was opened again does not know the chats it
@@ -193,9 +200,11 @@ async fn peer_of(
     id: i64,
     hash: Option<i64>,
 ) -> Result<enums::InputPeer, Failure> {
-    let known = client.store().session().resolve(PeerKey::Id(id)).is_some();
+    let (bare, kind) = resolve_id(id);
+    let key = PeerKey::Peer(kind, bare);
+    let known = client.store().session().resolve(key).is_some();
     if !known && let Some(access_hash) = hash {
-        let input = match resolve_id(id) {
+        let input = match (bare, kind) {
             (user_id, PeerKind::User) => InputPeerRef::User {
                 user_id,
                 access_hash,
@@ -210,7 +219,7 @@ async fn peer_of(
             .await
             .map_err(refused)?;
     }
-    Box::pin(client.get_input_entity(PeerRef::Id(id)))
+    Box::pin(client.get_input_entity(exact(id)))
         .await
         .map_err(refused)
 }
@@ -540,7 +549,26 @@ async fn by_id(chat: &Chat, ids: &[i32]) -> Result<Found, Failure> {
                 .await
         }
     };
-    Ok(unpack(answer.map_err(rpc)?))
+    let mut found = unpack(answer.map_err(rpc)?);
+    found.messages.retain(|m| message_chat(m) == Some(chat.id));
+    Ok(found)
+}
+
+/// Those of `ids` that are messages of this chat, in order. Outside channels a message id is
+/// unique in the whole account and Telegram is not always told the chat, so an id of another
+/// chat, the one with the login codes for example, must not get through.
+async fn of_this_chat(chat: &Chat, ids: &[i32]) -> Result<Vec<i32>, Failure> {
+    let mut here: Vec<i32> = by_id(chat, ids)
+        .await?
+        .messages
+        .iter()
+        .map(message_id)
+        .collect();
+    here.sort_unstable();
+    if here.is_empty() {
+        return Err(Failure::conflict("This message is no longer in the chat."));
+    }
+    Ok(here)
 }
 
 async fn history(State(app): State<Arc<App>>, Json(input): Json<HistoryIn>) -> Reply {
@@ -917,6 +945,10 @@ struct SendIn {
     reply_to: Option<i32>,
     #[serde(default)]
     silent: bool,
+    /// A number the page made for this message. When the answer was lost and the page sends it
+    /// again, Telegram knows that it has it.
+    #[serde(default)]
+    key: Option<i64>,
 }
 
 async fn send(State(app): State<Arc<App>>, Json(input): Json<SendIn>) -> Reply {
@@ -929,12 +961,15 @@ async fn send(State(app): State<Arc<App>>, Json(input): Json<SendIn>) -> Reply {
         entities,
         reply_to: input.reply_to,
         silent: input.silent,
+        random_id: input.key,
         ..SendOptions::default()
     };
-    let sent = Box::pin(chat.client.send_message(chat.as_ref(), &text, options))
-        .await
-        .map_err(refused)?;
-    Ok(Json(json!({ "id": sent.id() })))
+    match Box::pin(chat.client.send_message(chat.as_ref(), &text, options)).await {
+        Err(ResolveError::Rpc(Error::Rpc(rpc))) if rpc.message == "RANDOM_ID_DUPLICATE" => {
+            Ok(Json(json!({ "id": null })))
+        }
+        sent => Ok(Json(json!({ "id": sent.map_err(refused)?.id() }))),
+    }
 }
 
 #[derive(Deserialize)]
@@ -1097,9 +1132,13 @@ async fn send_media(State(app): State<Arc<App>>, Json(input): Json<SendMediaIn>)
     for item in &input.items {
         let uploaded = files
             .upload(&chat.label, &item.upload)
-            .ok_or_else(|| Failure::conflict("The file is no longer here. Choose it again."))?;
+            .ok_or_else(|| Failure::conflict("The files waited too long. Send them again."))?;
         ready.push((item, uploaded));
     }
+    // After a failure the page asks for the same files again; some of them may be in the chat.
+    let all = ready.len();
+    ready.retain(|(_, uploaded)| !uploaded.sent);
+    let mut done = all - ready.len();
     // Pictures and videos make one album; files and music each their own.
     let album = |kind: &str| match kind {
         "photo" | "video" => 0,
@@ -1108,7 +1147,7 @@ async fn send_media(State(app): State<Arc<App>>, Json(input): Json<SendMediaIn>)
     };
     ready.sort_by_key(|(item, _)| album(&item.kind));
     let (caption, entities) = markdown::parse(input.text.trim());
-    let mut caption = Some((caption, entities));
+    let mut caption = (done == 0).then_some((caption, entities));
     for group in ready.chunk_by(|a, b| album(&a.0.kind) == album(&b.0.kind)) {
         for part in group.chunks(ALBUM) {
             let (text, entities) = caption.take().unwrap_or_default();
@@ -1121,13 +1160,29 @@ async fn send_media(State(app): State<Arc<App>>, Json(input): Json<SendMediaIn>)
                 reply_to,
                 input.silent,
             ))
-            .await?;
+            .await
+            .map_err(|e| after_some(e, done, all))?;
             for (item, _) in part {
-                files.forget_upload(&item.upload);
+                files.mark_sent(&item.upload);
             }
+            done += part.len();
         }
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Says how many of the files are in the chat already when the rest could not be sent.
+fn after_some(failure: Failure, done: usize, all: usize) -> Failure {
+    if done == 0 {
+        return failure;
+    }
+    Failure {
+        message: format!(
+            "{} {done} of {all} files were sent. Send again for the rest.",
+            failure.message
+        ),
+        ..failure
+    }
 }
 
 /// Sends files as one message, or as an album when there are several.
@@ -1222,11 +1277,19 @@ struct EditIn {
     chat: In,
     id: i32,
     text: String,
+    /// The text is meant as it stands, with signs that look like Markdown.
+    #[serde(default)]
+    plain: bool,
 }
 
 async fn edit(State(app): State<Arc<App>>, Json(input): Json<EditIn>) -> Reply {
     let chat = open(&app, &input.chat).await?;
-    let (text, entities) = markdown::parse(input.text.trim());
+    let text = input.text.trim();
+    let (text, entities) = if input.plain {
+        (text.to_owned(), Vec::new())
+    } else {
+        markdown::parse(text)
+    };
     let done = Box::pin(
         chat.client
             .edit_message(chat.as_ref(), input.id, &text, entities, true),
@@ -1258,9 +1321,10 @@ fn some_ids(ids: &[i32]) -> Result<(), Failure> {
 async fn delete(State(app): State<Arc<App>>, Json(input): Json<DeleteIn>) -> Reply {
     some_ids(&input.ids)?;
     let chat = open(&app, &input.chat).await?;
+    let ids = of_this_chat(&chat, &input.ids).await?;
     Box::pin(
         chat.client
-            .delete_messages(Some(chat.as_ref()), &input.ids, input.everyone),
+            .delete_messages(Some(chat.as_ref()), &ids, input.everyone),
     )
     .await
     .map_err(refused)?;
@@ -1282,11 +1346,10 @@ async fn forward(State(app): State<Arc<App>>, Json(input): Json<ForwardIn>) -> R
     let chat = open(&app, &input.chat).await?;
     let to_hash = input.to_hash.as_deref().and_then(|h| h.parse().ok());
     peer_of(&chat.client, input.to, to_hash).await?;
-    let mut ids = input.ids;
-    ids.sort_unstable();
+    let ids = of_this_chat(&chat, &input.ids).await?;
     Box::pin(
         chat.client
-            .forward_messages(PeerRef::Id(input.to), &ids, chat.as_ref(), false),
+            .forward_messages(exact(input.to), &ids, chat.as_ref(), false),
     )
     .await
     .map_err(refused)?;

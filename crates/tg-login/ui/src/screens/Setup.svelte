@@ -1,3 +1,10 @@
+<script lang="ts" module>
+  const TAB_KEY = 'telegram-mcp-setup-tab';
+
+  /** Chooses the tab the page opens with. */
+  export const openFirst = (tab: 'access') => sessionStorage.setItem(TAB_KEY, tab);
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import { slide } from 'svelte/transition';
@@ -24,6 +31,7 @@
   import Spinner from '../components/Spinner.svelte';
   import Tabs, { tabId, type Tab } from '../components/Tabs.svelte';
   import { toast } from '../components/Toast.svelte';
+  import Messenger from '../messages/Messenger.svelte';
   import ChatPicker from './ChatPicker.svelte';
   import {
     ApiError,
@@ -92,18 +100,18 @@
   let folderBusy = $state(false);
   let finishing = $state(false);
 
-  type TabId = 'chats' | 'folders' | 'apps' | 'account';
+  type TabId = 'messages' | 'access' | 'folders' | 'apps' | 'account';
 
   // The open tab survives a reload and a login that was started here. It is not kept in the
   // address: what follows # there is the token.
-  const TAB_KEY = 'telegram-mcp-setup-tab';
   const isTab = (id: string | null): id is TabId =>
-    id === 'chats' || id === 'folders' || id === 'apps' || id === 'account';
+    id === 'messages' || id === 'access' || id === 'folders' || id === 'apps' || id === 'account';
   const savedTab = sessionStorage.getItem(TAB_KEY);
-  let tab = $state<TabId>(isTab(savedTab) ? savedTab : 'chats');
+  let tab = $state<TabId>(isTab(savedTab) ? savedTab : 'messages');
 
   const tabs = $derived<Tab<TabId>[]>([
-    { id: 'chats', label: 'Chats' },
+    { id: 'messages', label: 'Messages' },
+    { id: 'access', label: 'Access' },
     { id: 'folders', label: 'Folders' },
     { id: 'apps', label: 'Apps', alert: !hosted && !info.server.found },
     {
@@ -121,6 +129,23 @@
     sessionStorage.setItem(TAB_KEY, id);
     window.scrollTo(0, 0);
   }
+
+  // The account whose messages are shown, and whether a chat fills a small screen.
+  // svelte-ignore state_referenced_locally
+  let reading = $state(info.accounts[0]?.label ?? '');
+  let filled = $state(false);
+  $effect.pre(() => {
+    if (!labels.includes(reading)) reading = main;
+  });
+  const readable = $derived(
+    labels
+      .filter((label) => !accounts[label] || 'name' in (accounts[label] ?? {}))
+      .map((label) => ({ label, name: accountName(label) })),
+  );
+  const self = $derived.by(() => {
+    const a = accounts[reading];
+    return a && 'id' in a ? a.id : null;
+  });
 
   $effect.pre(() => {
     access = { ...info.access, chats: [...info.access.chats] };
@@ -408,7 +433,7 @@
 
 <div class="wallpaper" aria-hidden="true"></div>
 
-<main class="column">
+<main class="column" class:wide={tab === 'messages'} class:filled>
   <header class="topbar">
     {#if me && 'name' in me}
       <Avatar title={me.name} id={me.id} size={2.5} />
@@ -444,7 +469,12 @@
     </Button>
   </header>
 
-  {#if update}
+  {#if update && tab === 'messages'}
+    <p class="slim">
+      Version {update.version} is available.
+      <Button variant="text" size="small" onclick={() => openTab('account')}>How to update</Button>
+    </p>
+  {:else if update}
     <section class="update" transition:slide={{ duration: 200 }} aria-live="polite">
       <p>
         <strong>A newer version is available: {update.version}</strong> (this one is {info.version}).
@@ -477,7 +507,21 @@
   </div>
 
   <div class="panel" id="setup-panel" role="tabpanel" aria-labelledby={tabId(tab)}>
-    {#if tab === 'chats'}
+    {#if tab === 'messages'}
+      {#if readable.some((a) => a.label === reading)}
+        {#key reading}
+          <Messenger
+            accounts={readable}
+            label={reading}
+            {self}
+            onlabel={(label) => (reading = label)}
+            onfill={(on) => (filled = on)}
+          />
+        {/key}
+      {:else}
+        <p class="unreadable">Log in to see your messages.</p>
+      {/if}
+    {:else if tab === 'access'}
       <section class="section" aria-labelledby="access-title">
         <h2 class="section-title" id="access-title">Chats the assistant can use</h2>
         <div role="radiogroup" aria-labelledby="access-title">
@@ -591,8 +635,10 @@
           {folders.length
             ? 'The assistant can open files in these folders to send them, and saves downloads there. Nothing outside them.'
             : 'No folders yet, so the assistant cannot send or save files. Add one, such as Downloads.'}
-          An app that shares its own folders with telegram-mcp, such as an open project, uses those
-          instead.
+          {#if !hosted}
+            An app that shares its own folders with telegram-mcp, such as an open project, uses
+            those instead.
+          {/if}
         </p>
       </section>
     {:else if tab === 'apps'}
@@ -977,6 +1023,81 @@
     margin: 0 auto;
     background: var(--color-background);
     box-shadow: 0 0 2rem var(--color-shadow);
+  }
+
+  /* Messages use the whole window and scroll inside it. */
+  .wide {
+    position: relative;
+    max-width: 88rem;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .wide .panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .slim {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background: var(--color-primary-tint);
+    font-size: 0.9375rem;
+  }
+
+  .wide .problem {
+    flex-shrink: 0;
+  }
+
+  .unreadable {
+    padding: 3rem 1rem;
+    color: var(--color-text-secondary);
+    text-align: center;
+  }
+
+  /* On a small screen an open chat takes the place of everything else. */
+  @media (max-width: 55.99rem) {
+    .filled .topbar,
+    .filled .tabbar,
+    .filled .problem,
+    .filled .slim {
+      display: none;
+    }
+  }
+
+  /* On a large one the tabs move up beside the name, which leaves the height to the chat. */
+  @media (min-width: 56rem) {
+    .wide .topbar {
+      border-bottom: 1px solid var(--color-borders);
+    }
+
+    .wide .who {
+      max-width: min(14rem, calc(50% - 17rem));
+      margin-inline-end: auto;
+    }
+
+    .wide .tabbar {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      z-index: 6;
+      width: 31rem;
+      transform: translateX(-50%);
+    }
+
+    .wide .tabbar :global(.tabs) {
+      align-items: end;
+      height: 4rem;
+      border: 0;
+      background: transparent;
+    }
   }
 
   .topbar {

@@ -10,7 +10,9 @@
 
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use axum::Json;
@@ -25,12 +27,12 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Sha256;
-use tg_client::{Error, PeerRef, ResolveError};
+use tg_client::{Error, ResolveError};
 use tl_api::{enums, functions, types};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 use super::view::{Info, size_of};
-use super::{Reply, peer_of, refused};
+use super::{Reply, exact, peer_of, refused};
 use crate::web::{App, Failure, chat_client};
 use crate::{TgClient, text};
 
@@ -110,6 +112,8 @@ pub(super) struct Uploaded {
     pub(super) file: enums::InputFile,
     pub(super) name: String,
     pub(super) mime: String,
+    /// It is in the chat. Kept so that sending the same files again leaves it out.
+    pub(super) sent: bool,
     at: Instant,
 }
 
@@ -243,7 +247,7 @@ impl Files {
         let id = hex::encode(raw);
         let mut uploads = self.uploads.lock().unwrap_or_else(PoisonError::into_inner);
         uploads.retain(|_, u| u.at.elapsed() < UPLOAD_LIFE);
-        if uploads.len() >= MAX_UPLOADS {
+        if uploads.values().filter(|u| !u.sent).count() >= MAX_UPLOADS {
             return Err(Failure::conflict(
                 "Too many files are waiting to be sent. Send them first.",
             ));
@@ -262,11 +266,19 @@ impl Files {
             .cloned()
     }
 
-    pub(super) fn forget_upload(&self, id: &str) {
-        self.uploads
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(id);
+    pub(super) fn mark_sent(&self, id: &str) {
+        let mut uploads = self.uploads.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(upload) = uploads.get_mut(id) {
+            upload.sent = true;
+        }
+    }
+
+    /// Files wait for the ones that are still on their way.
+    fn keep_uploads(&self) {
+        let mut uploads = self.uploads.lock().unwrap_or_else(PoisonError::into_inner);
+        for upload in uploads.values_mut() {
+            upload.at = Instant::now();
+        }
     }
 
     async fn slot(&self) -> Result<SemaphorePermit<'_>, Failure> {
@@ -320,10 +332,13 @@ struct Remote {
     mime: Option<&'static str>,
 }
 
-fn photo_part(photo: &enums::Photo, size: &str) -> Option<Remote> {
+fn photo_part(photo: &enums::Photo, size: &str, id: i64) -> Option<Remote> {
     let enums::Photo::Photo(p) = photo else {
         return None;
     };
+    if p.id != id {
+        return None;
+    }
     let (kind, _, _, bytes) = p
         .sizes
         .iter()
@@ -344,21 +359,27 @@ fn photo_part(photo: &enums::Photo, size: &str) -> Option<Remote> {
     })
 }
 
-/// The file behind `part` of the media of a message.
+/// The file behind `part` of the media of a message: what it is, the size and the id of the file,
+/// so that a link stops working when the message gets another file.
 fn part_of(media: &enums::MessageMedia, part: &str) -> Option<Remote> {
-    let (what, size) = part.split_once('/').unwrap_or((part, ""));
+    let mut names = part.splitn(3, '/');
+    let (what, size) = (names.next()?, names.next()?);
+    let id: i64 = names.next()?.parse().ok()?;
     match (what, media) {
         ("photo", enums::MessageMedia::Photo(p)) if p.ttl_seconds.is_none() => {
-            photo_part(p.photo.as_ref()?, size)
+            photo_part(p.photo.as_ref()?, size, id)
         }
         ("page", enums::MessageMedia::WebPage(w)) => match &w.webpage {
-            enums::WebPage::WebPage(page) => photo_part(page.photo.as_ref()?, size),
+            enums::WebPage::WebPage(page) => photo_part(page.photo.as_ref()?, size, id),
             _ => None,
         },
         ("doc", enums::MessageMedia::Document(d)) if d.ttl_seconds.is_none() => {
             let enums::Document::Document(doc) = d.document.as_ref()? else {
                 return None;
             };
+            if doc.id != id {
+                return None;
+            }
             let (bytes, mime) = if size.is_empty() {
                 (doc.size, shown_as(&doc.mime_type))
             } else {
@@ -430,19 +451,18 @@ async fn locate(
         });
     }
     let files = &app.messenger.files;
-    let media = if let Some(media) = files.remembered(source).filter(|_| !fresh) {
-        media
-    } else {
-        let found = client
-            .get_messages_by_id(Some(PeerRef::Id(*chat)), &[*id])
-            .await
-            .map_err(refused)?;
-        let message = found.into_iter().next().flatten().ok_or_else(gone)?;
-        let media = message.as_message().and_then(|m| m.media.clone());
-        let media = media.ok_or_else(gone)?;
-        files.remember(label, *chat, *id, &media);
-        Arc::new(media)
-    };
+    let known = files.remembered(source).filter(|_| !fresh);
+    if let Some(remote) = known.and_then(|media| part_of(&media, part)) {
+        return Ok(remote);
+    }
+    let found = client
+        .get_messages_by_id(Some(exact(*chat)), &[*id])
+        .await
+        .map_err(refused)?;
+    let message = found.into_iter().next().flatten().ok_or_else(gone)?;
+    let media = message.as_message().and_then(|m| m.media.clone());
+    let media = media.ok_or_else(gone)?;
+    files.remember(label, *chat, *id, &media);
     part_of(&media, part).ok_or_else(gone)
 }
 
@@ -658,7 +678,8 @@ pub(super) async fn file(
     let rest = futures::stream::iter(from / piece + 1..=to / piece)
         .map(move |index| {
             let transfer = Arc::clone(&transfer);
-            async move { (index, transfer.piece(index).await) }
+            let piece = Running(tokio::spawn(async move { transfer.piece(index).await }));
+            async move { (index, piece.await) }
         })
         .buffered(AHEAD);
     let pieces = futures::stream::iter([(from / piece, Ok(first))]).chain(rest);
@@ -683,6 +704,26 @@ pub(super) async fn file(
     set(&mut response, header::ACCEPT_RANGES, "bytes");
     dress(&mut response, mime, &name, download);
     Ok(response)
+}
+
+/// A piece that is fetched in a task of its own. A body is only asked for more while the browser
+/// reads, and a piece that waits for that (a paused video) must not keep its slot from others.
+struct Running(tokio::task::JoinHandle<Result<Bytes, Failure>>);
+
+impl Future for Running {
+    type Output = Result<Bytes, Failure>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        Pin::new(&mut self.0).poll(cx).map(|joined| {
+            joined.unwrap_or_else(|e| Err(Failure::unavailable(format!("The file stopped: {e}"))))
+        })
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// The part of a piece at `start` that lies between the bytes `from` and `to` of the file.
@@ -825,6 +866,7 @@ pub(super) async fn upload(
         } else {
             "application/octet-stream".to_owned()
         },
+        sent: false,
         at: Instant::now(),
     })?;
     Ok(Json(json!({ "id": id })))
@@ -852,6 +894,7 @@ async fn put(
 ) -> Result<(), Failure> {
     let _slot = app.messenger.files.slot().await?;
     app.seen();
+    app.messenger.files.keep_uploads();
     let taken = if big {
         client
             .invoke(&functions::upload::SaveBigFilePart {
