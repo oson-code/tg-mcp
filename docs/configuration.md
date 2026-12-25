@@ -39,7 +39,7 @@ The setup page keeps `TELEGRAM_API_HASH`, `TELEGRAM_SESSION_STRING` and every `T
 
 - **macOS**: in the login keychain. **Windows**: in Credential Manager. Each item has the service `telegram-mcp` and the account `<VARIABLE>@<settings file path>`.
 - The settings file then holds `@keychain` for that variable, next to the settings that are not secret. Removing an account on the page deletes its item as well.
-- **Linux**, and any system where the store cannot be used (locked, refused, or `telegram-mcp` missing next to `telegram-mcp-login`): the value stays in the settings file as before, readable by you only. The page shows which one is in use under **Advanced**.
+- **Linux**, and any system where the store cannot be used (locked, refused, or `telegram-mcp` missing next to `telegram-mcp-login`): the value stays in the settings file as before, readable by you only. The page shows which one is in use on its **Account** tab.
 - A settings file written before this keeps working. The next time the page saves anything, plain secrets in it move to the keychain.
 - At start-up the server replaces each `@keychain` value with the stored one. When an item cannot be read, it prints a warning on stderr and leaves that variable unset. A variable set in the real environment wins and is never looked up.
 - The server waits at most 5 seconds for the keychain, for all items together. What has not come by then is left unset, and the server says so in one line on stderr and starts anyway. The accounts that need those values are listed but not connected, and their tools answer with the reason and the fix. When the API hash is among them, every account waits.

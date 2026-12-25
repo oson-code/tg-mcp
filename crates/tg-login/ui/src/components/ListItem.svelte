@@ -186,5 +186,6 @@
     flex-shrink: 0;
     align-items: center;
     margin-inline-start: 0.75rem;
+    color: var(--color-text-secondary);
   }
 </style>

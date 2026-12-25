@@ -1,19 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { slide } from 'svelte/transition';
-  import AtSign from '@lucide/svelte/icons/at-sign';
   import Bookmark from '@lucide/svelte/icons/bookmark';
   import Check from '@lucide/svelte/icons/check';
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Copy from '@lucide/svelte/icons/copy';
   import Folder from '@lucide/svelte/icons/folder';
   import FolderLock from '@lucide/svelte/icons/folder-lock';
   import Link from '@lucide/svelte/icons/link';
   import Moon from '@lucide/svelte/icons/moon';
-  import Phone from '@lucide/svelte/icons/phone';
   import Plus from '@lucide/svelte/icons/plus';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
-  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Sun from '@lucide/svelte/icons/sun';
   import Terminal from '@lucide/svelte/icons/terminal';
   import Trash from '@lucide/svelte/icons/trash';
@@ -26,6 +22,7 @@
   import Modal from '../components/Modal.svelte';
   import RadioMark from '../components/Check.svelte';
   import Spinner from '../components/Spinner.svelte';
+  import Tabs, { tabId, type Tab } from '../components/Tabs.svelte';
   import { toast } from '../components/Toast.svelte';
   import ChatPicker from './ChatPicker.svelte';
   import {
@@ -87,7 +84,6 @@
   let removing = $state<string | null>(null);
   let removeBusy = $state(false);
   let removeFailed = $state<{ label: string; message: string } | null>(null);
-  let advanced = $state(false);
   let update = $state<Update | null>(null);
   let folders = $state<string[]>([]);
   let addingFolder = $state(false);
@@ -95,6 +91,36 @@
   let folderError = $state('');
   let folderBusy = $state(false);
   let finishing = $state(false);
+
+  type TabId = 'chats' | 'folders' | 'apps' | 'account';
+
+  // The open tab survives a reload and a login that was started here. It is not kept in the
+  // address: what follows # there is the token.
+  const TAB_KEY = 'telegram-mcp-setup-tab';
+  const isTab = (id: string | null): id is TabId =>
+    id === 'chats' || id === 'folders' || id === 'apps' || id === 'account';
+  const savedTab = sessionStorage.getItem(TAB_KEY);
+  let tab = $state<TabId>(isTab(savedTab) ? savedTab : 'chats');
+
+  const tabs = $derived<Tab<TabId>[]>([
+    { id: 'chats', label: 'Chats' },
+    { id: 'folders', label: 'Folders' },
+    { id: 'apps', label: 'Apps', alert: !hosted && !info.server.found },
+    {
+      id: 'account',
+      label: 'Account',
+      alert: labels.some((label) => {
+        const a = accounts[label];
+        return !!a && 'error' in a;
+      }),
+    },
+  ]);
+
+  function openTab(id: TabId) {
+    tab = id;
+    sessionStorage.setItem(TAB_KEY, id);
+    window.scrollTo(0, 0);
+  }
 
   $effect.pre(() => {
     access = { ...info.access, chats: [...info.access.chats] };
@@ -368,13 +394,37 @@
     if (a && 'name' in a) return a.name || 'Telegram account';
     return label ? label : 'Main account';
   }
+
+  function accountDetails(label: string): string {
+    const a = accounts[label];
+    if (a && 'error' in a) return a.error;
+    const details = [label ? `account name: ${label}` : 'main account'];
+    if (a?.phone) details.push(a.phone);
+    if (a?.username) details.push(`@${a.username}`);
+    // Lines break between the details, not inside a phone number.
+    return details.map((d) => d.replaceAll(' ', '\u00a0')).join('\u00a0· ');
+  }
 </script>
 
 <div class="wallpaper" aria-hidden="true"></div>
 
 <main class="column">
   <header class="topbar">
-    <h1>telegram-mcp</h1>
+    {#if me && 'name' in me}
+      <Avatar title={me.name} id={me.id} size={2.5} />
+    {:else if me}
+      <Avatar title={accountName(main)} size={2.5} />
+    {:else}
+      <span class="avatar-skeleton"></span>
+    {/if}
+    <div class="who">
+      <h1>{accountName(main)}</h1>
+      {#if me && 'error' in me}
+        <p class="status error">not connected</p>
+      {:else}
+        <p class="status">{me ? 'logged in' : 'connecting…'}</p>
+      {/if}
+    </div>
     <Button
       variant="text"
       round
@@ -383,362 +433,346 @@
     >
       {#if theme.value === 'dark'}<Sun size={22} />{:else}<Moon size={22} />{/if}
     </Button>
+    <Button
+      variant="tint"
+      size="small"
+      onclick={finish}
+      loading={finishing}
+      title={hosted ? 'Lock this page until the passcode is entered again' : 'Finish the setup'}
+    >
+      {hosted ? 'Lock' : 'Finish'}
+    </Button>
   </header>
 
-  <div class="scroll">
-    {#if update}
-      <section class="update" transition:slide={{ duration: 200 }} aria-live="polite">
-        <p>
-          <strong>A newer version is available: {update.version}</strong> (this one is {info.version}).
-          To update, run this in a terminal, then open this page again:
-        </p>
-        <pre>{update.command}</pre>
-        <div class="update-actions">
-          <Button variant="tint" size="small" onclick={() => update && copyText(update.command)}>
-            <Copy size={18} /> Copy
-          </Button>
-          {#if update.url}
-            <a href={update.url} target="_blank" rel="noreferrer">What's new</a>
-          {/if}
+  {#if update}
+    <section class="update" transition:slide={{ duration: 200 }} aria-live="polite">
+      <p>
+        <strong>A newer version is available: {update.version}</strong> (this one is {info.version}).
+        To update, run this in a terminal, then open this page again:
+      </p>
+      <pre>{update.command}</pre>
+      <div class="update-actions">
+        <Button variant="tint" size="small" onclick={() => update && copyText(update.command)}>
+          <Copy size={18} /> Copy
+        </Button>
+        {#if update.url}
+          <a href={update.url} target="_blank" rel="noreferrer">What's new</a>
+        {/if}
+      </div>
+    </section>
+  {/if}
+  {#if me && 'error' in me}
+    <div class="problem" role="alert">
+      <p>{me.error}</p>
+      {#if canLogInAgain(main)}
+        <Button variant="tint" size="small" onclick={() => onrelogin(main)}>
+          <RotateCw size={18} /> Log in again
+        </Button>
+      {/if}
+    </div>
+  {/if}
+
+  <div class="tabbar">
+    <Tabs {tabs} active={tab} label="Settings" panel="setup-panel" onchange={openTab} />
+  </div>
+
+  <div class="panel" id="setup-panel" role="tabpanel" aria-labelledby={tabId(tab)}>
+    {#if tab === 'chats'}
+      <section class="section" aria-labelledby="access-title">
+        <h2 class="section-title" id="access-title">Chats the assistant can use</h2>
+        <div role="radiogroup" aria-labelledby="access-title">
+          <ListItem
+            role="radio"
+            checked={access.mode === 'all'}
+            onclick={() => chooseMode('all')}
+            title="All chats"
+            subtitle="Every chat on the account"
+          >
+            {#snippet icon()}<RadioMark radio checked={access.mode === 'all'} />{/snippet}
+          </ListItem>
+          <ListItem
+            role="radio"
+            checked={access.mode === 'allow'}
+            onclick={() => chooseMode('allow')}
+            title="Only chosen chats"
+            subtitle="The safest choice"
+          >
+            {#snippet icon()}<RadioMark radio checked={access.mode === 'allow'} />{/snippet}
+          </ListItem>
+          <ListItem
+            role="radio"
+            checked={access.mode === 'block'}
+            onclick={() => chooseMode('block')}
+            title="All chats except chosen"
+            subtitle="Hide a few private chats"
+          >
+            {#snippet icon()}<RadioMark radio checked={access.mode === 'block'} />{/snippet}
+          </ListItem>
         </div>
-      </section>
-    {/if}
-    <section class="profile">
-      {#if me && 'name' in me}
-        <Avatar title={me.name} id={me.id} size={7.5} />
-        <h2>{me.name}</h2>
-        <p class="status">logged in</p>
-      {:else if me && 'error' in me}
-        <Avatar title="?" size={7.5} />
-        <h2>{main ? main : 'Main account'}</h2>
-        <p class="status error">{me.error}</p>
-        {#if canLogInAgain(main)}
-          <div class="relogin">
-            <Button variant="tint" size="small" onclick={() => onrelogin(main)}>
-              <RotateCw size={18} /> Log in again
-            </Button>
+        <p class="footnote">{accessText[access.mode]}</p>
+
+        {#if access.mode !== 'all'}
+          <div transition:slide={{ duration: 200 }}>
+            <ListItem
+              primary
+              onclick={openPicker}
+              title={access.chats.length ? 'Edit chats' : 'Add chats'}
+            >
+              {#snippet icon()}<Plus />{/snippet}
+            </ListItem>
+            {#each access.chats as id (id)}
+              {@const chat = typeof id === 'number' ? chatById.get(id) : undefined}
+              <ListItem
+                title={chat ? (chat.kind === 'saved' ? 'Saved Messages' : chat.title) : String(id)}
+                subtitle={chat ? kindText(chat) : chats === null && !chatsError ? 'loading…' : 'chat'}
+              >
+                {#snippet leading()}
+                  {#if chat?.kind === 'saved'}
+                    <Avatar title="Saved Messages" size={2.625}>
+                      {#snippet icon()}<Bookmark />{/snippet}
+                    </Avatar>
+                  {:else}
+                    <Avatar
+                      title={chat?.title ?? String(id)}
+                      id={typeof id === 'number' ? id : 0}
+                      size={2.625}
+                    />
+                  {/if}
+                {/snippet}
+                {#snippet trailing()}
+                  <Button
+                    variant="text"
+                    round
+                    aria-label="Remove {chat?.title ?? id}"
+                    onclick={() => {
+                      const rest = access.chats.filter((c) => c !== id);
+                      if (rest.length) saveAccess(access.mode, rest);
+                      else saveAccess('all', []);
+                    }}
+                  >
+                    <X size={20} />
+                  </Button>
+                {/snippet}
+              </ListItem>
+            {/each}
           </div>
         {/if}
-      {:else}
-        <div class="avatar-skeleton"></div>
-        <div class="name-skeleton"></div>
-        <p class="status">connecting…</p>
-      {/if}
-    </section>
-
-    {#if me && 'name' in me}
-      <section class="section info">
-        {#if me.phone}
-          <ListItem title={me.phone} subtitle="Phone">
-            {#snippet icon()}<Phone />{/snippet}
-          </ListItem>
-        {/if}
-        {#if me.username}
-          <ListItem title="@{me.username}" subtitle="Username">
-            {#snippet icon()}<AtSign />{/snippet}
-          </ListItem>
-        {/if}
       </section>
-    {/if}
-
-    <section class="section" aria-labelledby="access-title">
-      <h3 class="section-title" id="access-title">Chats the assistant can use</h3>
-      <div role="radiogroup" aria-labelledby="access-title">
-        <ListItem
-          role="radio"
-          checked={access.mode === 'all'}
-          onclick={() => chooseMode('all')}
-          title="All chats"
-          subtitle="Every chat on the account"
-        >
-          {#snippet icon()}<RadioMark radio checked={access.mode === 'all'} />{/snippet}
-        </ListItem>
-        <ListItem
-          role="radio"
-          checked={access.mode === 'allow'}
-          onclick={() => chooseMode('allow')}
-          title="Only chosen chats"
-          subtitle="The safest choice"
-        >
-          {#snippet icon()}<RadioMark radio checked={access.mode === 'allow'} />{/snippet}
-        </ListItem>
-        <ListItem
-          role="radio"
-          checked={access.mode === 'block'}
-          onclick={() => chooseMode('block')}
-          title="All chats except chosen"
-          subtitle="Hide a few private chats"
-        >
-          {#snippet icon()}<RadioMark radio checked={access.mode === 'block'} />{/snippet}
-        </ListItem>
-      </div>
-
-      {#if access.mode !== 'all'}
-        <div transition:slide={{ duration: 200 }}>
-          <ListItem
-            primary
-            onclick={openPicker}
-            title={access.chats.length ? 'Edit chats' : 'Add chats'}
-          >
-            {#snippet icon()}<Plus />{/snippet}
-          </ListItem>
-          {#each access.chats as id (id)}
-            {@const chat = typeof id === 'number' ? chatById.get(id) : undefined}
-            <ListItem
-              title={chat ? (chat.kind === 'saved' ? 'Saved Messages' : chat.title) : String(id)}
-              subtitle={chat ? kindText(chat) : chats === null && !chatsError ? 'loading…' : 'chat'}
-            >
-              {#snippet leading()}
-                {#if chat?.kind === 'saved'}
-                  <Avatar title="Saved Messages" size={2.625}>
-                    {#snippet icon()}<Bookmark />{/snippet}
-                  </Avatar>
-                {:else}
-                  <Avatar
-                    title={chat?.title ?? String(id)}
-                    id={typeof id === 'number' ? id : 0}
-                    size={2.625}
-                  />
-                {/if}
-              {/snippet}
-              {#snippet trailing()}
-                <Button
-                  variant="text"
-                  round
-                  aria-label="Remove {chat?.title ?? id}"
-                  onclick={() => {
-                    const rest = access.chats.filter((c) => c !== id);
-                    if (rest.length) saveAccess(access.mode, rest);
-                    else saveAccess('all', []);
-                  }}
-                >
-                  <X size={20} />
-                </Button>
-              {/snippet}
-            </ListItem>
-          {/each}
-        </div>
-      {/if}
-      <p class="footnote">{accessText[access.mode]}</p>
-    </section>
-
-    <section class="section" aria-labelledby="folders-title">
-      <h3 class="section-title" id="folders-title">Folders the assistant may read and save files in</h3>
-      {#each folders as folder (folder)}
-        <ListItem title={folder.split(/[\\/]/).filter(Boolean).pop() ?? folder} subtitle={folder}>
-          {#snippet icon()}<Folder />{/snippet}
-          {#snippet trailing()}
-            <Button
-              variant="text"
-              round
-              aria-label="Stop sharing {folder}"
-              disabled={folderBusy}
-              onclick={() => removeFolder(folder)}
-            >
-              <X size={20} />
-            </Button>
-          {/snippet}
-        </ListItem>
-      {/each}
-      <ListItem
-        primary
-        onclick={() => {
-          folderError = '';
-          addingFolder = true;
-        }}
-        title="Add folder"
-      >
-        {#snippet icon()}<Plus />{/snippet}
-      </ListItem>
-      <p class="footnote">
-        {folders.length
-          ? 'The assistant can open files in these folders to send them, and saves downloads there. Nothing outside them.'
-          : 'No folders yet, so the assistant cannot send or save files. Add one, such as Downloads.'}
-        An app that shares its own folders with telegram-mcp, such as an open project, uses those
-        instead.
-      </p>
-    </section>
-
-    {#if hosted}
-      <section class="section" aria-labelledby="connect-title">
-        <h3 class="section-title" id="connect-title">Connect your AI apps</h3>
-        <ListItem
-          onclick={() => copyText(hosted.mcp_url)}
-          title={hosted.mcp_url}
-          subtitle="Server address. Press to copy."
-          multiline
-        >
-          {#snippet icon()}<Link />{/snippet}
-          {#snippet trailing()}<Copy size={20} />{/snippet}
-        </ListItem>
-        <p class="footnote">
-          <strong>Claude on the web, desktop and phone:</strong> open
-          claude.ai/customize/connectors, choose Add, Add custom connector, and paste the address.
-          The connector is then part of your Claude account.
-        </p>
-        <ListItem
-          onclick={() => copyText(claudeCode)}
-          title="Claude Code"
-          subtitle={claudeCode}
-          multiline
-        >
-          {#snippet icon()}<Terminal />{/snippet}
-          {#snippet trailing()}<Copy size={20} />{/snippet}
-        </ListItem>
-        <p class="footnote">
-          Then run /mcp in Claude Code and choose telegram to sign in. Each app asks for the app
-          passcode once, on a page of this server. It is not the passcode that opens this page.
-        </p>
-      </section>
-    {:else}
-    <section class="section" aria-labelledby="apps-title">
-      <h3 class="section-title" id="apps-title">Connect your AI apps</h3>
-      {#if !info.server.found}
-        <p class="warning">
-          The telegram-mcp program was not found next to this one ({info.server.path}). Keep both
-          files in the same folder.
-        </p>
-      {/if}
-      {#if clients === null}
-        <div class="loading"><Spinner size={1.75} /></div>
-      {:else}
-        {#each clients as client (client.id)}
-          <ListItem title={client.name} subtitle={clientSubtitle(client)}>
-            {#snippet leading()}
-              <Avatar title={client.name} id={client.name.length * 3 + client.id.length} size={2.625} />
-            {/snippet}
+    {:else if tab === 'folders'}
+      <section class="section" aria-labelledby="folders-title">
+        <h2 class="section-title" id="folders-title">Folders the assistant can use</h2>
+        {#each folders as folder (folder)}
+          <ListItem title={folder.split(/[\\/]/).filter(Boolean).pop() ?? folder} subtitle={folder}>
+            {#snippet icon()}<Folder />{/snippet}
             {#snippet trailing()}
-              {#if client.connected && client.ours}
-                <span class="connected" aria-label="Connected"><Check size={22} /></span>
-                <Button
-                  variant="text"
-                  round
-                  aria-label="Disconnect {client.name}"
-                  title="Disconnect"
-                  onclick={() => (disconnecting = client)}
-                >
-                  <Unplug size={20} />
-                </Button>
-              {:else if client.detected}
-                <Button
-                  variant="tint"
-                  size="smaller"
-                  loading={connecting === client.id}
-                  disabled={!info.server.found || (!!connecting && connecting !== client.id)}
-                  onclick={() => connect(client)}
-                >
-                  {client.connected ? 'Replace' : 'Connect'}
-                </Button>
-              {/if}
+              <Button
+                variant="text"
+                round
+                aria-label="Stop sharing {folder}"
+                disabled={folderBusy}
+                onclick={() => removeFolder(folder)}
+              >
+                <X size={20} />
+              </Button>
             {/snippet}
           </ListItem>
         {/each}
         <ListItem
-          onclick={() => (showSnippet = !showSnippet)}
-          title="Another app"
-          subtitle="Copy the settings by hand"
+          primary
+          onclick={() => {
+            folderError = '';
+            addingFolder = true;
+          }}
+          title="Add folder"
         >
-          {#snippet icon()}<Terminal />{/snippet}
+          {#snippet icon()}<Plus />{/snippet}
         </ListItem>
-        {#if showSnippet}
-          <div class="snippet" transition:slide={{ duration: 200 }}>
-            <pre>{snippet}</pre>
-            <Button variant="tint" size="small" onclick={copySnippet}>
-              <Copy size={18} /> Copy
-            </Button>
-          </div>
-        {/if}
-      {/if}
-      <p class="footnote">
-        Each app gets one entry named telegram that starts telegram-mcp; comments and other
-        settings in its file stay as they are, and the file's first version is kept as a .bak
-        copy. Your session stays on this computer.
-      </p>
-    </section>
-    {/if}
+        <p class="footnote">
+          {folders.length
+            ? 'The assistant can open files in these folders to send them, and saves downloads there. Nothing outside them.'
+            : 'No folders yet, so the assistant cannot send or save files. Add one, such as Downloads.'}
+          An app that shares its own folders with telegram-mcp, such as an open project, uses those
+          instead.
+        </p>
+      </section>
+    {:else if tab === 'apps'}
+      {#if hosted}
+        <section class="section" aria-labelledby="address-title">
+          <h2 class="section-title" id="address-title">Server address</h2>
+          <ListItem
+            onclick={() => copyText(hosted.mcp_url)}
+            title={hosted.mcp_url}
+            subtitle="Press to copy"
+            multiline
+          >
+            {#snippet icon()}<Link />{/snippet}
+            {#snippet trailing()}<Copy size={20} />{/snippet}
+          </ListItem>
+          <p class="footnote">
+            Each app asks for the app passcode once, on a page of this server. It is not the
+            passcode that opens this page.
+          </p>
+        </section>
 
-    <section class="section" aria-labelledby="accounts-title">
-      <h3 class="section-title" id="accounts-title">Accounts</h3>
-      {#each labels as label (label)}
-        {@const a = accounts[label]}
-        <ListItem
-          title={accountName(label)}
-          subtitle={a && 'error' in a
-            ? a.error
-            : label
-              ? `account name: ${label}`
-              : 'main account'}
-        >
-          {#snippet leading()}
-            <Avatar title={accountName(label)} id={a && 'id' in a ? a.id : 0} size={2.625} />
-          {/snippet}
-          {#snippet trailing()}
-            {#if canLogInAgain(label)}
+        <section class="section" aria-labelledby="claude-title">
+          <h2 class="section-title" id="claude-title">Claude on the web, desktop and phone</h2>
+          <ol class="steps">
+            <li>
+              Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer"
+                >claude.ai/customize/connectors</a
+              >.
+            </li>
+            <li>Choose Add, then Add custom connector.</li>
+            <li>Paste the server address and enter the app passcode when asked.</li>
+          </ol>
+          <p class="footnote">
+            The connector is then part of your Claude account, so it works on all your devices.
+          </p>
+        </section>
+
+        <section class="section" aria-labelledby="code-title">
+          <h2 class="section-title" id="code-title">Claude Code</h2>
+          <ListItem
+            onclick={() => copyText(claudeCode)}
+            title="Run this in a terminal"
+            subtitle={claudeCode}
+            multiline
+          >
+            {#snippet icon()}<Terminal />{/snippet}
+            {#snippet trailing()}<Copy size={20} />{/snippet}
+          </ListItem>
+          <p class="footnote">Then run /mcp in Claude Code and choose telegram to sign in.</p>
+        </section>
+      {:else}
+        <section class="section" aria-labelledby="apps-title">
+          <h2 class="section-title" id="apps-title">Connect your AI apps</h2>
+          {#if !info.server.found}
+            <p class="warning">
+              The telegram-mcp program was not found next to this one ({info.server.path}). Keep both
+              files in the same folder.
+            </p>
+          {/if}
+          {#if clients === null}
+            <div class="loading"><Spinner size={1.75} /></div>
+          {:else}
+            {#each clients as client (client.id)}
+              <ListItem title={client.name} subtitle={clientSubtitle(client)}>
+                {#snippet leading()}
+                  <Avatar title={client.name} id={client.name.length * 3 + client.id.length} size={2.625} />
+                {/snippet}
+                {#snippet trailing()}
+                  {#if client.connected && client.ours}
+                    <span class="connected" aria-label="Connected"><Check size={22} /></span>
+                    <Button
+                      variant="text"
+                      round
+                      aria-label="Disconnect {client.name}"
+                      title="Disconnect"
+                      onclick={() => (disconnecting = client)}
+                    >
+                      <Unplug size={20} />
+                    </Button>
+                  {:else if client.detected}
+                    <Button
+                      variant="tint"
+                      size="smaller"
+                      loading={connecting === client.id}
+                      disabled={!info.server.found || (!!connecting && connecting !== client.id)}
+                      onclick={() => connect(client)}
+                    >
+                      {client.connected ? 'Replace' : 'Connect'}
+                    </Button>
+                  {/if}
+                {/snippet}
+              </ListItem>
+            {/each}
+            <ListItem
+              onclick={() => (showSnippet = !showSnippet)}
+              title="Another app"
+              subtitle="Copy the settings by hand"
+            >
+              {#snippet icon()}<Terminal />{/snippet}
+            </ListItem>
+            {#if showSnippet}
+              <div class="snippet" transition:slide={{ duration: 200 }}>
+                <pre>{snippet}</pre>
+                <Button variant="tint" size="small" onclick={copySnippet}>
+                  <Copy size={18} /> Copy
+                </Button>
+              </div>
+            {/if}
+          {/if}
+          <p class="footnote">
+            Each app gets one entry named telegram that starts telegram-mcp; comments and other
+            settings in its file stay as they are, and the file's first version is kept as a .bak
+            copy. Your session stays on this computer.
+          </p>
+        </section>
+      {/if}
+    {:else}
+      <section class="section" aria-labelledby="accounts-title">
+        <h2 class="section-title" id="accounts-title">Accounts</h2>
+        {#each labels as label (label)}
+          {@const a = accounts[label]}
+          <ListItem
+            title={accountName(label)}
+            subtitle={accountDetails(label)}
+            multiline
+          >
+            {#snippet leading()}
+              <Avatar title={accountName(label)} id={a && 'id' in a ? a.id : 0} size={2.625} />
+            {/snippet}
+            {#snippet trailing()}
+              {#if canLogInAgain(label)}
+                <Button
+                  variant="text"
+                  round
+                  aria-label="Log in to {accountName(label)} again"
+                  title="Log in again"
+                  onclick={() => onrelogin(label)}
+                >
+                  <RotateCw size={20} />
+                </Button>
+              {/if}
               <Button
                 variant="text"
                 round
-                aria-label="Log in to {accountName(label)} again"
-                title="Log in again"
-                onclick={() => onrelogin(label)}
+                aria-label="Remove {accountName(label)} from {here}"
+                onclick={() => (removing = label)}
               >
-                <RotateCw size={20} />
+                <Trash size={20} />
               </Button>
-            {/if}
-            <Button
-              variant="text"
-              round
-              aria-label="Remove {accountName(label)} from {here}"
-              onclick={() => (removing = label)}
-            >
-              <Trash size={20} />
-            </Button>
-          {/snippet}
+            {/snippet}
+          </ListItem>
+        {/each}
+        <ListItem primary onclick={() => (adding = true)} title="Add account">
+          {#snippet icon()}<Plus />{/snippet}
         </ListItem>
-      {/each}
-      <ListItem primary onclick={() => (adding = true)} title="Add account">
-        {#snippet icon()}<Plus />{/snippet}
-      </ListItem>
-    </section>
+      </section>
 
-    <section class="section">
-      <div class="finish">
-        <Button onclick={finish} loading={finishing}>
-          {hosted ? 'Lock this page' : 'Finish setup'}
-        </Button>
-      </div>
-    </section>
-
-    <section class="section last">
-      <ListItem onclick={() => (advanced = !advanced)} title="Advanced">
-        {#snippet icon()}<SlidersHorizontal />{/snippet}
-        {#snippet trailing()}
-          <span class="chevron" class:open={advanced} aria-hidden="true"><ChevronDown size={20} /></span>
-        {/snippet}
-      </ListItem>
-      {#if advanced}
-        <div transition:slide={{ duration: 200 }}>
-          {#if info.settings_file}
-            <ListItem title="Settings file" subtitle={info.settings_file} multiline>
-              {#snippet icon()}<FolderLock />{/snippet}
-            </ListItem>
-          {/if}
-          <p class="footnote">
-            {info.secrets === 'keychain'
-              ? 'Your session is kept in the system keychain. The settings file holds only the other settings.'
-              : hosted
-                ? 'Your session is kept in a private file on the server.'
-                : 'Your session is kept in a private file that only you can read.'}
-          </p>
-          {#if !hosted}
+      <section class="section" aria-labelledby="place-title">
+        <h2 class="section-title" id="place-title">On {here}</h2>
+        {#if info.settings_file}
+          <ListItem title="Settings file" subtitle={info.settings_file} multiline>
+            {#snippet icon()}<FolderLock />{/snippet}
+          </ListItem>
+        {/if}
+        <p class="footnote">
+          {info.secrets === 'keychain'
+            ? 'Your session is kept in the system keychain. The settings file holds only the other settings.'
+            : hosted
+              ? 'Your session is kept in a private file on the server.'
+              : 'Your session is kept in a private file that only you can read.'}
+        </p>
+        {#if !hosted}
           <p class="footnote">
             To remove telegram-mcp from this computer, run <code>telegram-mcp-login --uninstall</code>
             in a terminal. It takes telegram-mcp out of your AI apps and deletes its settings and
             keychain items, then lists what is left to delete by hand.
           </p>
-          {/if}
-        </div>
-      {/if}
-    </section>
+        {/if}
+      </section>
+    {/if}
   </div>
 </main>
 
@@ -950,20 +984,53 @@
     top: 0;
     z-index: 5;
     display: flex;
+    flex-shrink: 0;
     align-items: center;
-    justify-content: space-between;
-    height: 3.5rem;
-    padding: 0 0.5rem 0 1.25rem;
+    gap: 0.5rem;
+    height: 4rem;
+    padding: 0 1rem;
     background: var(--color-background);
   }
 
-  .topbar h1 {
-    font-size: 1.25rem;
-    font-weight: 500;
+  .who {
+    flex: 1;
+    min-width: 0;
+    margin-inline-start: 0.25rem;
   }
 
-  .scroll {
+  .topbar h1 {
+    overflow: hidden;
+    font-size: 1.0625rem;
+    font-weight: 500;
+    line-height: 1.375rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tabbar {
+    position: sticky;
+    top: 4rem;
+    z-index: 5;
+  }
+
+  .panel {
     flex: 1;
+    padding-bottom: 1rem;
+  }
+
+  .problem {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin: 0.25rem 1rem 0.75rem;
+    padding: 0.875rem 1rem;
+    border-radius: var(--radius-default);
+    background: var(--color-error-tint);
+    color: var(--color-error);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
   }
 
   .update {
@@ -982,6 +1049,11 @@
     font-weight: 500;
   }
 
+  .update pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .update-actions {
     display: flex;
     align-items: center;
@@ -998,44 +1070,20 @@
     text-decoration: underline;
   }
 
-  .profile {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 0.75rem 1rem 1.25rem;
-    text-align: center;
-  }
-
-  .profile h2 {
-    margin-top: 0.875rem;
-    font-size: 1.25rem;
-    font-weight: 500;
-    overflow-wrap: break-word;
-    min-width: 0;
-    max-width: 100%;
-  }
-
   .status {
-    margin-top: 0.25rem;
     color: var(--color-primary);
     font-size: 0.875rem;
+    line-height: 1.125rem;
   }
 
   .status.error {
     color: var(--color-error);
   }
 
-  .name-skeleton {
-    width: 9rem;
-    height: 1.25rem;
-    margin-top: 1rem;
-    border-radius: 0.625rem;
-    background: var(--color-background-secondary);
-  }
-
   .avatar-skeleton {
-    width: 7.5rem;
-    height: 7.5rem;
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 2.5rem;
     border-radius: 50%;
     background: var(--color-background-secondary);
   }
@@ -1045,8 +1093,8 @@
     border-top: 0.625rem solid var(--color-background-secondary);
   }
 
-  .section.info {
-    padding-top: 0.5rem;
+  .section:first-child {
+    border-top: 0;
   }
 
   .section-title {
@@ -1061,6 +1109,19 @@
     color: var(--color-text-secondary);
     font-size: 0.875rem;
     line-height: 1.35;
+  }
+
+  .steps {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.25rem 1rem 0.5rem 2.25rem;
+    line-height: 1.4;
+  }
+
+  .steps li::marker {
+    color: var(--color-text-secondary);
   }
 
   .warning {
@@ -1103,29 +1164,6 @@
     font-family: var(--font-mono);
     font-size: 0.8125rem;
     line-height: 1.5;
-  }
-
-  .finish {
-    padding: 1rem 0.5rem 1.5rem;
-  }
-
-  .relogin {
-    margin-top: 0.875rem;
-  }
-
-  .chevron {
-    display: flex;
-    padding-inline-end: 0.5rem;
-    color: var(--color-text-secondary);
-    transition: transform 0.2s ease;
-  }
-
-  .chevron.open {
-    transform: rotate(180deg);
-  }
-
-  .section.last {
-    padding-bottom: 0.5rem;
   }
 
   .folder-error {
