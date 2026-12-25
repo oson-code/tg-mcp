@@ -2458,6 +2458,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tg-gate"
+version = "0.4.0"
+dependencies = [
+ "axum",
+ "hmac",
+ "sha2 0.11.3",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "tg-mcp"
 version = "0.4.0"
 dependencies = [

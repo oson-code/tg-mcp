@@ -1,0 +1,18 @@
+[package]
+name = "tg-gate"
+description = "Passcode sign-in for the server and the setup page when they face the internet."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum = { workspace = true, features = ["tokio"] }
+hmac.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true
