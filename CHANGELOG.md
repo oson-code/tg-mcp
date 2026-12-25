@@ -3,7 +3,7 @@
 This project is based on [telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs).
 Versions up to 0.4.0 are releases of that project.
 
-## Unreleased
+## 0.5.0 - 2026-12-25
 
 Runs on a server, so AI apps can use it from everywhere.
 
@@ -15,8 +15,14 @@ Runs on a server, so AI apps can use it from everywhere.
 - `telegram-mcp-login --serve` keeps the setup page running on a server, behind a passcode of its
   own.
 - `TELEGRAM_MCP_RESTART_ON_CHANGE` loads new settings without anyone restarting the server.
-- A Docker image, a Compose file with automatic HTTPS, and a [hosting guide](docs/hosting.md).
+- A ready Docker image for amd64 and arm64, `ghcr.io/oson-code/tg-mcp`, and a Compose file with
+  automatic HTTPS. `curl -fsSL https://tg-mcp.osoncode.uz/server.sh | sh` sets a server up, and the
+  [hosting guide](https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md) explains it.
 - A website at <https://tg-mcp.osoncode.uz/>.
+
+### Changed
+
+- The install scripts and the update notice of the setup page use the releases of this project.
 
 ## 0.4.0 - 2026-12-17
 
