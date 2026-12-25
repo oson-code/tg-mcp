@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # telegram-mcp and telegram-mcp-login for a server. compose.yaml runs both from this image.
+# A release puts its own programs in place of the build stage (see .github/workflows/release.yml).
 
 # The version matches rust-toolchain.toml, which is left out so rustup does not fetch the lint
 # and coverage tools it also asks for.
@@ -16,6 +17,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/release/telegram-mcp target/release/telegram-mcp-login /out/
 
 FROM debian:trixie-slim
+LABEL org.opencontainers.image.source="https://github.com/oson-code/tg-mcp" \
+      org.opencontainers.image.description="Telegram MCP server for your own server, behind a passcode" \
+      org.opencontainers.image.licenses="Apache-2.0"
 # ffmpeg is for the view_video tool.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates ffmpeg \

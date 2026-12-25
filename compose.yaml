@@ -1,11 +1,11 @@
 # telegram-mcp on a server: https://DOMAIN/ is the setup page, https://DOMAIN/mcp the address for
-# AI apps. Create .env with deploy/setup.sh, then `docker compose up -d --build`.
+# AI apps. Create .env with deploy/setup.sh, then `docker compose up -d`. The image is downloaded;
+# compose.build.yaml builds it instead.
 # docs/hosting.md explains every step.
 name: tg-mcp
 
 x-app: &app
-  image: tg-mcp:local
-  build: .
+  image: ghcr.io/oson-code/tg-mcp:${TG_MCP_VERSION:-latest}
   restart: unless-stopped
   init: true
   read_only: true

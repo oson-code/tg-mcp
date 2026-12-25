@@ -36,5 +36,5 @@ Created .env. Keep these two passcodes in your password manager:
   Setup passcode (opens https://$domain/):         $web
   App passcode   (connects AI apps to /mcp):       $app
 
-Next: docker compose up -d --build
+Next: docker compose up -d
 EOF

@@ -1,0 +1,10 @@
+# Builds the image from this checkout instead of downloading it:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+x-build: &build
+  image: tg-mcp:local
+  build: .
+  pull_policy: build
+
+services:
+  mcp: *build
+  web: *build
