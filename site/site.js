@@ -1,8 +1,6 @@
-// Tabs, copy buttons, the Windows install command, the nav rule and the tool filter.
-// Without script every panel and the first command still show.
+// Tabs, copy buttons, the nav rule and the tool filter.
+// Without script the first panel of the tabs still shows.
 (() => {
-  const isWindows = /Windows/i.test(navigator.userAgent);
-
   // Tabs: arrow keys move between them.
   const selectTab = (tab, focus) => {
     const tabs = [...tab.closest('[role="tablist"]').querySelectorAll('[role="tab"]')];
@@ -26,13 +24,6 @@
       });
     });
   });
-
-  // On Windows, show the PowerShell command first.
-  if (isWindows) {
-    document.querySelectorAll("[data-cmd]").forEach((c) => { c.hidden = c.dataset.cmd !== "win"; });
-    const win = document.getElementById("t-win");
-    if (win) selectTab(win, false);
-  }
 
   // Copy the visible command next to the button.
   document.querySelectorAll("[data-copy]").forEach((btn) => {

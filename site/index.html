@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>telegram-mcp: plug Telegram into your AI</title>
-<meta name="description" content="An open source MCP server that connects your Telegram account to Claude, Cursor, Codex and other AI apps. One Rust binary, 206 tools, runs on your computer.">
-<link rel="canonical" href="https://tgmcp.github.io/">
+<title>tg-mcp: your Telegram, in every AI app</title>
+<meta name="description" content="An open source Telegram MCP server you run on your own server. Claude on the web, phone and desktop connect to it from anywhere, behind a passcode. 206 tools, one Docker command.">
+<link rel="canonical" href="https://tg-mcp.osoncode.uz/">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="telegram-mcp">
-<meta property="og:url" content="https://tgmcp.github.io/">
-<meta property="og:title" content="telegram-mcp: plug Telegram into your AI">
-<meta property="og:description" content="Connect your Telegram account to Claude, Cursor, Codex and any MCP client. One Rust binary, 206 tools, runs on your computer.">
-<meta property="og:image" content="https://tgmcp.github.io/img/og.jpg">
+<meta property="og:site_name" content="tg-mcp">
+<meta property="og:url" content="https://tg-mcp.osoncode.uz/">
+<meta property="og:title" content="tg-mcp: your Telegram, in every AI app">
+<meta property="og:description" content="Run it on your own server. Claude and other AI apps connect from anywhere, behind a passcode.">
+<meta property="og:image" content="https://tg-mcp.osoncode.uz/img/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="telegram-mcp: plug Telegram into your AI">
+<meta property="og:image:alt" content="tg-mcp: your Telegram, in every AI app">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"telegram-mcp","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux, Windows","description":"An MCP server that connects a Telegram account to AI assistants, with 206 tools.","url":"https://tgmcp.github.io/","downloadUrl":"https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest","codeRepository":"https://github.com/IxtiyorXaitov/telegram-mcp-rs","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"tg-mcp","applicationCategory":"DeveloperApplication","operatingSystem":"Linux","description":"A self-hosted MCP server that connects a Telegram account to AI assistants, with passcode sign-in and 206 tools.","url":"https://tg-mcp.osoncode.uz/","codeRepository":"https://github.com/oson-code/tg-mcp","isBasedOn":"https://github.com/IxtiyorXaitov/telegram-mcp-rs","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" href="favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -32,19 +32,19 @@
 
 <header class="nav">
   <div class="container nav__row">
-    <a class="wordmark" href="#top" aria-label="telegram-mcp, back to the top">
+    <a class="wordmark" href="#top" aria-label="tg-mcp, back to the top">
       <img src="img/logo.webp" alt="" width="32" height="32">
-      <span>telegram-mcp</span>
+      <span>tg-mcp</span>
     </a>
     <nav aria-label="Page">
       <ul class="nav__links">
         <li><a href="#setup">Setup</a></li>
-        <li><a href="#examples">Examples</a></li>
+        <li><a href="#security">Security</a></li>
         <li><a href="#tools">Tools</a></li>
         <li><a href="#faq">FAQ</a></li>
       </ul>
     </nav>
-    <a class="nav__gh" href="https://github.com/IxtiyorXaitov/telegram-mcp-rs" aria-label="Source on GitHub">
+    <a class="nav__gh" href="https://github.com/oson-code/tg-mcp" aria-label="Source on GitHub">
       <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
       <span>GitHub</span>
     </a>
@@ -56,17 +56,16 @@
   <section class="hero" id="top" aria-labelledby="hero-title">
     <div class="container hero__grid">
       <div class="hero__text">
-        <h1 id="hero-title">Plug Telegram into your AI</h1>
-        <p class="hero__lead">Your assistant reads, searches and writes in the chats you choose. One program on your computer, nothing in between.</p>
+        <h1 id="hero-title">Your Telegram, in every AI app</h1>
+        <p class="hero__lead">Run it once on your own server. Claude on the web, on your phone and in the terminal then reads, searches and writes in the chats you choose, behind a passcode only you know.</p>
         <div class="hero__install">
           <div class="oneliner">
-            <code data-cmd="unix">curl -fsSL https://tgmcp.github.io/install.sh | sh</code>
-            <code data-cmd="win" hidden>irm https://tgmcp.github.io/install.ps1 | iex</code>
-            <button type="button" class="copy" data-copy aria-label="Copy the install command">Copy</button>
+            <code>git clone https://github.com/oson-code/tg-mcp.git</code>
+            <button type="button" class="copy" data-copy aria-label="Copy the clone command">Copy</button>
           </div>
-          <p class="hero__then">Then run <code>telegram-mcp-login --web</code>. <a href="#setup">Other ways to install</a></p>
+          <p class="hero__then">Free and open source. <a href="#setup">Two more commands and it runs</a></p>
         </div>
-        <p class="hero__works">Works with Claude Desktop, Claude Code, Cursor, Codex, VS Code, Windsurf and any MCP client.</p>
+        <p class="hero__works">Works with Claude on the web, desktop, iOS and Android, with Claude Code, and with any app that connects to an MCP server by its address.</p>
       </div>
 
       <div class="demo" role="img" aria-label="Example: you ask your assistant what you missed in a group. It calls list_chats, get_messages and save_draft, sums up the thread, and leaves a reply draft in the Telegram chat.">
@@ -110,44 +109,48 @@
   <section class="setup" id="setup" aria-labelledby="setup-title">
     <div class="container">
       <header class="head">
-        <h2 id="setup-title">Ready in three minutes</h2>
-        <p>One command installs it. A page on your own computer does the rest.</p>
+        <h2 id="setup-title">From an empty server to your first question</h2>
+        <p>You need a Linux server with Docker and a domain name that points at it.</p>
       </header>
 
       <div class="setup__grid">
         <ol class="steps">
           <li>
-            <h3>Install</h3>
+            <h3>Start it</h3>
+            <div class="install"><div class="code"><pre><code>git clone https://github.com/oson-code/tg-mcp.git
+cd tg-mcp
+./deploy/setup.sh tg.example.com
+docker compose up -d --build</code></pre><button type="button" class="copy" data-copy>Copy</button></div></div>
+            <p>The script makes two random passcodes and shows them once: one for the setup page, one for your AI apps. HTTPS certificates are fetched and renewed for you.</p>
+            <p class="steps__note">Already running nginx, Traefik or Caddy? <a href="https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md#behind-a-proxy-you-already-run">Keep it and add one site</a>.</p>
+          </li>
+          <li>
+            <h3>Log in to Telegram</h3>
+            <p>Open <code>https://tg.example.com</code> and enter the setup passcode. Add the API ID and hash from <a href="https://my.telegram.org/apps">my.telegram.org</a>, scan the QR code with your phone, and pick the chats the assistant may use.</p>
+          </li>
+          <li>
+            <h3>Connect your apps</h3>
             <div class="install" data-switch>
-              <div class="tabs" role="tablist" aria-label="System">
-                <button type="button" role="tab" id="t-unix" aria-controls="p-unix" aria-selected="true">macOS and Linux</button>
-                <button type="button" role="tab" id="t-win" aria-controls="p-win" aria-selected="false" tabindex="-1">Windows</button>
-                <button type="button" role="tab" id="t-cargo" aria-controls="p-cargo" aria-selected="false" tabindex="-1">Cargo</button>
+              <div class="tabs" role="tablist" aria-label="App">
+                <button type="button" role="tab" id="t-claude" aria-controls="p-claude" aria-selected="true">Claude</button>
+                <button type="button" role="tab" id="t-code" aria-controls="p-code" aria-selected="false" tabindex="-1">Claude Code</button>
+                <button type="button" role="tab" id="t-token" aria-controls="p-token" aria-selected="false" tabindex="-1">Scripts</button>
               </div>
-              <div role="tabpanel" id="p-unix" aria-labelledby="t-unix" class="code">
-                <pre><code>curl -fsSL https://tgmcp.github.io/install.sh | sh</code></pre>
+              <div role="tabpanel" id="p-claude" aria-labelledby="t-claude" class="code">
+                <pre><code>https://tg.example.com/mcp</code></pre>
                 <button type="button" class="copy" data-copy>Copy</button>
               </div>
-              <div role="tabpanel" id="p-win" aria-labelledby="t-win" class="code" hidden>
-                <pre><code>irm https://tgmcp.github.io/install.ps1 | iex</code></pre>
+              <div role="tabpanel" id="p-code" aria-labelledby="t-code" class="code" hidden>
+                <pre><code>claude mcp add --scope user --transport http \
+  telegram https://tg.example.com/mcp</code></pre>
                 <button type="button" class="copy" data-copy>Copy</button>
               </div>
-              <div role="tabpanel" id="p-cargo" aria-labelledby="t-cargo" class="code" hidden>
-                <pre><code>cargo install --locked --git https://github.com/IxtiyorXaitov/telegram-mcp-rs \
-  telegram-mcp telegram-mcp-login</code></pre>
+              <div role="tabpanel" id="p-token" aria-labelledby="t-token" class="code" hidden>
+                <pre><code>Authorization: Bearer &lt;TELEGRAM_MCP_HTTP_TOKEN&gt;</code></pre>
                 <button type="button" class="copy" data-copy>Copy</button>
               </div>
             </div>
-            <p class="steps__note">The script checks the download against the release’s checksums. Prefer a file? <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest">Download the archive</a> for macOS, Linux or Windows.</p>
-          </li>
-          <li>
-            <h3>Log in on the setup page</h3>
-            <div class="code code--short"><pre><code>telegram-mcp-login --web</code></pre><button type="button" class="copy" data-copy>Copy</button></div>
-            <p>A page opens in your browser. Scan the QR code with Telegram on your phone, or log in with your number. Choose Developer mode to use your own API ID and hash.</p>
-          </li>
-          <li>
-            <h3>Choose chats, connect apps</h3>
-            <p>Let the assistant use every chat, only the ones you pick, or all but a few. Then connect Claude Desktop, Claude Code, Cursor, Codex, VS Code or Windsurf with one click, and restart the app.</p>
+            <p>In Claude, open <a href="https://claude.ai/customize/connectors">Connectors</a>, choose Add, Add custom connector, and paste the address. Enter the app passcode when your server asks for it. The connector is then part of your Claude account.</p>
           </li>
         </ol>
 
@@ -184,17 +187,19 @@
     </div>
   </section>
 
-  <section class="trust" aria-labelledby="trust-title">
+  <section class="trust" id="security" aria-labelledby="trust-title">
     <div class="container trust__grid">
       <header class="head head--side">
-        <h2 id="trust-title">Your account stays yours</h2>
-        <p>It logs in as you, with your own API keys, and talks to Telegram directly. Nothing about it needs trust in a third party.</p>
+        <h2 id="trust-title">Open to you, closed to everyone else</h2>
+        <p>The address is public so that your apps can reach it from anywhere. Without a passcode it shows nothing of your account.</p>
       </header>
       <dl class="facts">
-        <div><dt>Only the chats you choose</dt><dd>The allow and block lists are checked inside the server before any request leaves your computer, for reading as well as writing.</dd></div>
-        <div><dt>No relay, no telemetry</dt><dd>There is no service in the middle and no account to make. The settings file is readable by you alone.</dd></div>
-        <div><dt>Drafts before sends</dt><dd>Ask for a draft and the message waits in Telegram’s input box. Most AI apps also ask you before a tool that changes something runs.</dd></div>
-        <div><dt>Paced like a person</dt><dd>A local flood gate spaces out sends, invites and admin changes, so an eager assistant does not get the account limited.</dd></div>
+        <div><dt>Two passcodes</dt><dd>One opens the setup page, the other connects AI apps. An app can never log in to Telegram or change which chats are allowed.</dd></div>
+        <div><dt>Each app signs in</dt><dd>Your server asks for the passcode once per app and gives that app a key of its own, which expires and renews itself. The app never sees the passcode, and cannot read Telegram’s login codes.</dd></div>
+        <div><dt>Guessing gets nowhere</dt><dd>Five wrong tries and that visitor waits fifteen minutes. Change the app passcode and every app is signed out.</dd></div>
+        <div><dt>Only the chats you choose</dt><dd>The allow and block lists are checked on your server before Telegram is asked, for reading as well as writing.</dd></div>
+        <div><dt>No relay, no telemetry</dt><dd>Your server talks to Telegram directly. There is no service in the middle and no account to make.</dd></div>
+        <div><dt>Drafts before sends</dt><dd>Ask for a draft and the message waits in Telegram’s input box. Or give apps the reading tools only, with one line in the settings.</dd></div>
       </dl>
     </div>
   </section>
@@ -203,17 +208,17 @@
     <div class="container">
       <header class="head">
         <h2 id="engine-title">A Telegram client of its own</h2>
-        <p>Written in Rust from the protocol up: no runtime to install, no wrapper around another app.</p>
+        <p>Written in Rust from the protocol up, not a wrapper around another app. It uses the same protocol as the official apps.</p>
       </header>
       <dl class="specs">
         <div><dt>Protocol</dt><dd>MTProto 2.0, TL layer 237, generated from the schema</dd></div>
         <div><dt>Transports</dt><dd>Abridged, intermediate, padded and full, with obfuscation</dd></div>
         <div><dt>Proxies</dt><dd>SOCKS4, SOCKS5, HTTP and MTProxy with fake-TLS, per account</dd></div>
-        <div><dt>MCP</dt><dd>stdio, or streamable HTTP with a bearer token</dd></div>
+        <div><dt>MCP</dt><dd>Streamable HTTP with OAuth 2.1 sign-in or a fixed token, and stdio</dd></div>
         <div><dt>Accounts</dt><dd>Several side by side; every tool takes an <code>account</code></dd></div>
         <div><dt>Sessions</dt><dd>Session strings, or encrypted files; existing <code>.session</code> files import</dd></div>
-        <div><dt>Systems</dt><dd>macOS on Apple silicon and Intel, Linux on x86_64 and ARM64, Windows on x64 and ARM64</dd></div>
-        <div><dt>License</dt><dd>Apache-2.0, built in the open on GitHub</dd></div>
+        <div><dt>Runs on</dt><dd>Any Linux server with Docker, as a user without privileges</dd></div>
+        <div><dt>License</dt><dd>Apache-2.0, based on <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs">telegram-mcp-rs</a></dd></div>
       </dl>
     </div>
   </section>
@@ -460,89 +465,41 @@
     </div>
   </section>
 
-  <section class="manual" id="manual" aria-labelledby="manual-title">
-    <div class="container">
-      <header class="head">
-        <h2 id="manual-title">Or connect an app by hand</h2>
-        <p>The setup page does this for you. If you would rather edit the file yourself, the entry needs only the path to <code>telegram-mcp</code>; your keys stay in the settings file or the system keychain.</p>
-      </header>
-      <div class="manual__box" data-switch>
-        <div class="tabs" role="tablist" aria-label="App">
-          <button type="button" role="tab" id="t-json" aria-controls="p-json" aria-selected="true">Claude Desktop, Cursor, Windsurf</button>
-          <button type="button" role="tab" id="t-vscode" aria-controls="p-vscode" aria-selected="false" tabindex="-1">VS Code</button>
-          <button type="button" role="tab" id="t-cli" aria-controls="p-cli" aria-selected="false" tabindex="-1">Claude Code, Codex</button>
-          <button type="button" role="tab" id="t-http" aria-controls="p-http" aria-selected="false" tabindex="-1">Over HTTP</button>
-        </div>
-        <div role="tabpanel" id="p-json" aria-labelledby="t-json" class="code code--block">
-          <p class="code__file">claude_desktop_config.json, ~/.cursor/mcp.json or ~/.codeium/windsurf/mcp_config.json</p>
-          <pre><code>{
-  <span class="k">"mcpServers"</span>: {
-    <span class="k">"telegram"</span>: {
-      <span class="k">"command"</span>: <span class="s">"/Users/you/.local/bin/telegram-mcp"</span>
-    }
-  }
-}</code></pre>
-        </div>
-        <div role="tabpanel" id="p-vscode" aria-labelledby="t-vscode" class="code code--block" hidden>
-          <p class="code__file">mcp.json in your VS Code user settings</p>
-          <pre><code>{
-  <span class="k">"servers"</span>: {
-    <span class="k">"telegram"</span>: { <span class="k">"type"</span>: <span class="s">"stdio"</span>, <span class="k">"command"</span>: <span class="s">"/Users/you/.local/bin/telegram-mcp"</span> }
-  }
-}</code></pre>
-        </div>
-        <div role="tabpanel" id="p-cli" aria-labelledby="t-cli" class="code code--block" hidden>
-          <p class="code__file">In a terminal</p>
-          <pre><code>claude mcp add --scope user telegram -- ~/.local/bin/telegram-mcp
-codex mcp add telegram -- ~/.local/bin/telegram-mcp</code></pre>
-        </div>
-        <div role="tabpanel" id="p-http" aria-labelledby="t-http" class="code code--block" hidden>
-          <p class="code__file">One server for several apps, or for apps that connect to a URL</p>
-          <pre><code><span class="c"># start it with a token of your own</span>
-MCP_TRANSPORT=http TELEGRAM_MCP_HTTP_TOKEN=$(openssl rand -hex 24) telegram-mcp --port 8765
-
-<span class="c"># then point the app at it</span>
-{
-  <span class="k">"mcpServers"</span>: {
-    <span class="k">"telegram"</span>: {
-      <span class="k">"url"</span>: <span class="s">"http://127.0.0.1:8765/mcp"</span>,
-      <span class="k">"headers"</span>: { <span class="k">"Authorization"</span>: <span class="s">"Bearer &lt;the same token&gt;"</span> }
-    }
-  }
-}</code></pre>
-        </div>
-      </div>
-      <p class="manual__more">Every setting, from proxies to voice transcription, is listed in the <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/blob/main/docs/configuration.md">configuration reference</a>.</p>
-    </div>
-  </section>
-
   <section class="faq" id="faq" aria-labelledby="faq-title">
     <div class="container faq__grid">
       <h2 id="faq-title">Questions</h2>
       <div class="faq__list">
         <details>
           <summary>What do I need before I start?</summary>
-          <p>A Telegram account. The official release supports QR and phone login. Developer mode lets you supply your own Telegram application credentials. Nothing else is required; only the video tool uses ffmpeg if it is installed.</p>
+          <p>A Telegram account, a Linux server with Docker, and a domain name that points at the server. Telegram also asks for an API ID and hash, which are free: create them once at <a href="https://my.telegram.org/apps">my.telegram.org</a>.</p>
+        </details>
+        <details>
+          <summary>What is kept on my server?</summary>
+          <p>Your Telegram session, your choices from the setup page, and a list of the apps that signed in. They are in a Docker volume that only the service can read. Whoever has administrator access to the server could use the session, so choose a machine you trust.</p>
         </details>
         <details>
           <summary>Can the assistant see all my chats?</summary>
-          <p>Only if you let it. On the setup page choose all chats, only the ones you pick, or all except a few. Anything outside that choice is refused inside the server, before Telegram is asked.</p>
+          <p>Only if you let it. On the setup page choose all chats, only the ones you pick, or all except a few. Anything outside that choice is refused on your server, before Telegram is asked.</p>
+        </details>
+        <details>
+          <summary>What if a passcode leaks?</summary>
+          <p>Put a new one in <code>.env</code> and run <code>docker compose up -d</code>. A new app passcode signs every app out, and a new setup passcode closes the setup page everywhere. If in doubt, also end the session in Telegram under Settings, Devices.</p>
+        </details>
+        <details>
+          <summary>Which apps can connect?</summary>
+          <p>Claude everywhere, and apps on your own computer that sign in to an MCP server by its address. A web app other than Claude first needs its host name in <code>TELEGRAM_MCP_OAUTH_REDIRECTS</code>, so that nobody can send your sign-in to a site you did not choose. Scripts can use a fixed token.</p>
         </details>
         <details>
           <summary>Could this get my account limited?</summary>
-          <p>It uses Telegram’s official API as an ordinary client, and a local flood gate keeps the pace of sends, invites and admin changes below Telegram’s limits. Like any client, it can still be misused: mass messages to strangers get accounts limited, whoever sends them.</p>
+          <p>It uses Telegram’s official API as an ordinary client, and spaces out sends, invites and admin changes. Like any client, it can still be misused: mass messages to strangers get accounts limited, whoever sends them.</p>
         </details>
         <details>
           <summary>Can I use more than one account?</summary>
-          <p>Yes. Add each one on the setup page under a short name. The assistant can list the accounts and every tool takes an <code>account</code> argument.</p>
+          <p>Yes. Add each one on the setup page under a short name. The assistant can list the accounts, and every tool takes an <code>account</code> argument.</p>
         </details>
         <details>
-          <summary>Does it work behind a proxy?</summary>
-          <p>SOCKS4, SOCKS5, HTTP and MTProxy are built in, including fake-TLS secrets, and each account can have its own. See the <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/blob/main/docs/configuration.md#proxies">proxy settings</a>.</p>
-        </details>
-        <details>
-          <summary>How do I remove it?</summary>
-          <p>Delete the two programs and the <code>~/.config/telegram-mcp</code> folder, remove the entry from your AI app, and end the session in Telegram under Settings, Devices.</p>
+          <summary>Can I run it on my own computer instead?</summary>
+          <p>Yes, and then you do not need a server or passcodes. The original project, <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs">telegram-mcp-rs</a>, has ready-made downloads for macOS, Linux and Windows.</p>
         </details>
       </div>
     </div>
@@ -553,20 +510,20 @@ MCP_TRANSPORT=http TELEGRAM_MCP_HTTP_TOKEN=$(openssl rand -hex 24) telegram-mcp 
 <footer class="foot">
   <div class="container foot__grid">
     <div class="foot__brand">
-      <a class="wordmark" href="#top"><img src="img/logo.webp" alt="" width="32" height="32" loading="lazy"><span>telegram-mcp</span></a>
-      <p>An open source MCP server for Telegram. Not affiliated with Telegram.</p>
+      <a class="wordmark" href="#top"><img src="img/logo.webp" alt="" width="32" height="32" loading="lazy"><span>tg-mcp</span></a>
+      <p>A Telegram MCP server for your own server. Not affiliated with Telegram or Anthropic.</p>
     </div>
     <ul class="foot__links" aria-label="Project">
-      <li><a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs">Source</a></li>
-      <li><a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases">Releases</a></li>
-      <li><a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/blob/main/CHANGELOG.md">Changelog</a></li>
+      <li><a href="https://github.com/oson-code/tg-mcp">Source</a></li>
+      <li><a href="https://github.com/oson-code/tg-mcp/blob/main/CHANGELOG.md">Changelog</a></li>
+      <li><a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs">Original project</a></li>
     </ul>
     <ul class="foot__links" aria-label="Help">
-      <li><a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs#readme">Documentation</a></li>
-      <li><a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/blob/main/docs/configuration.md">Configuration</a></li>
-      <li><a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/issues">Report a problem</a></li>
+      <li><a href="https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md">Hosting guide</a></li>
+      <li><a href="https://github.com/oson-code/tg-mcp/blob/main/docs/configuration.md">Configuration</a></li>
+      <li><a href="https://github.com/oson-code/tg-mcp/issues">Report a problem</a></li>
     </ul>
-    <p class="foot__legal">Apache-2.0</p>
+    <p class="foot__legal">Apache-2.0. Based on <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs">telegram-mcp-rs</a> by Ixtiyor Xaitov.</p>
   </div>
 </footer>
 
