@@ -2352,8 +2352,11 @@ name = "telegram-mcp-login"
 version = "0.5.0"
 dependencies = [
  "axum",
+ "base64",
+ "futures",
  "getrandom 0.4.4",
  "hex",
+ "hmac",
  "jsonc-parser",
  "qrcode",
  "reqwest",

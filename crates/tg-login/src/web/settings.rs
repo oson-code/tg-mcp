@@ -482,6 +482,7 @@ mod tests {
             reading: tokio::sync::watch::Sender::new(Reading::Idle),
             setup: tokio::sync::Mutex::default(),
             connections: super::super::connections::Connections::default(),
+            messenger: super::super::messenger::Messenger::new().unwrap(),
             vars: Box::new(|_| None),
             server: std::path::PathBuf::new(),
             telegram: None,

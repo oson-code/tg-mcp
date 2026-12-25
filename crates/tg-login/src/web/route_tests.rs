@@ -22,6 +22,8 @@ use tower::ServiceExt as _;
 
 use super::{App, hosted::Hosted, routes, settings};
 
+mod messenger;
+
 const TOKEN: &str = "5f0c1e8a9b7d6c5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c";
 const PORT: u16 = 48_123;
 const HOST: &str = "127.0.0.1:48123";
@@ -162,6 +164,7 @@ impl Page {
             reading: tokio::sync::watch::Sender::new(settings::Reading::Idle),
             setup: tokio::sync::Mutex::default(),
             connections: super::connections::Connections::default(),
+            messenger: super::messenger::Messenger::new().unwrap(),
             vars: Box::new(move |k| vars.get(k).cloned()),
             server,
             telegram: setup.telegram.clone(),
@@ -349,6 +352,9 @@ fn api_routes() -> Vec<(Method, &'static str, Option<Value>, StatusCode)> {
         (Method::POST, "/api/clients/unknown", Some(json!({})), bad),
         (Method::POST, "/api/finish", Some(json!({})), ok),
     ]
+    .into_iter()
+    .chain(messenger::routes_of_the_tab())
+    .collect()
 }
 
 #[tokio::test]

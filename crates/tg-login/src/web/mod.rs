@@ -15,6 +15,7 @@ mod connections;
 mod folders;
 mod hosted;
 mod login;
+mod messenger;
 #[cfg(test)]
 mod route_tests;
 pub(crate) mod settings;
@@ -121,6 +122,7 @@ pub(crate) struct App {
     pub(crate) setup: Mutex<Setup>,
     /// The logged-in clients, one for each account in use.
     pub(crate) connections: connections::Connections,
+    messenger: messenger::Messenger,
     /// Reads the process environment for client locations (`HOME`, `APPDATA`, `PATH`, ...).
     pub(crate) vars: Vars,
     /// The telegram-mcp binary clients are pointed at.
@@ -131,6 +133,13 @@ pub(crate) struct App {
     pub(crate) telegram: Option<tg_client::testkit::MockTelegram>,
     last_seen: AtomicU64,
     stop: Notify,
+}
+
+impl App {
+    /// Notes that the page is in use.
+    fn seen(&self) {
+        self.last_seen.store(now_secs(), Ordering::Relaxed);
+    }
 }
 
 fn now_secs() -> u64 {
@@ -200,6 +209,10 @@ async fn serve(env: Env, mode: Mode) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let token = hex::encode(raw);
+    let Ok(messenger) = messenger::Messenger::new() else {
+        println!("Error: no random numbers are available for the links of the page.");
+        return ExitCode::FAILURE;
+    };
     let settings = tg_core::envfile::user_path(|k| std::env::var(k).ok());
     let secrets: Arc<dyn SecretStore> = Arc::new(crate::keychain::Helper::new(server_binary()));
     let probe = Arc::clone(&secrets);
@@ -217,6 +230,7 @@ async fn serve(env: Env, mode: Mode) -> ExitCode {
         reading: tokio::sync::watch::Sender::new(settings::Reading::Idle),
         setup: Mutex::new(Setup::default()),
         connections: connections::Connections::default(),
+        messenger,
         vars: Box::new(|k| std::env::var_os(k)),
         server: server_binary(),
         #[cfg(test)]
@@ -358,10 +372,12 @@ fn routes(app: Arc<App>) -> Router {
         .route("/folders", post(set_folders))
         .route("/update", get(update_notice))
         .route("/finish", post(finish))
+        .nest("/tg", messenger::routes())
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(&app),
             require_token,
         ))
+        .merge(messenger::file_routes())
         .fallback(|| async { StatusCode::NOT_FOUND });
     let page = Router::new()
         .nest("/api", api)
@@ -409,7 +425,7 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
             return StatusCode::FORBIDDEN.into_response();
         }
     }
-    app.last_seen.store(now_secs(), Ordering::Relaxed);
+    app.seen();
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -421,13 +437,12 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
     );
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(
+    // Files from Telegram bring a stricter one.
+    h.entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static(
             "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
              connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-        ),
-    );
+        ));
     res
 }
 
