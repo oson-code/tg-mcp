@@ -1,0 +1,22 @@
+# HTTPS in front of the two programs. DOMAIN comes from .env.
+{$DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# The MCP server: its endpoint, the sign-in for apps, and signed links to media files.
+	@mcp path /mcp /authorize /token /register /revoke /.well-known/oauth-* /media/* /upload/*
+	handle @mcp {
+		reverse_proxy mcp:8765 {
+			# Answers are streamed.
+			flush_interval -1
+		}
+	}
+
+	# The setup page.
+	handle {
+		encode zstd gzip
+		reverse_proxy web:8766
+	}
+}

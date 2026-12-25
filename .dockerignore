@@ -1,0 +1,9 @@
+*
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!NOTICE
+!crates
+**/node_modules
+**/target
+**/.env

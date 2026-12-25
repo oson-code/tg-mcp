@@ -1,0 +1,71 @@
+# telegram-mcp on a server: https://DOMAIN/ is the setup page, https://DOMAIN/mcp the address for
+# AI apps. Create .env with deploy/setup.sh, then `docker compose up -d --build`.
+# docs/hosting.md explains every step.
+name: tg-mcp
+
+x-app: &app
+  image: tg-mcp:local
+  build: .
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  volumes: ["data:/data"]
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  mcp:
+    <<: *app
+    command: [telegram-mcp]
+    environment:
+      MCP_TRANSPORT: http
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8765"
+      TELEGRAM_MCP_PUBLIC_URL: https://${DOMAIN:?set DOMAIN in .env, see deploy/setup.sh}
+      TELEGRAM_MCP_PASSCODE: ${TELEGRAM_MCP_PASSCODE:?set TELEGRAM_MCP_PASSCODE in .env}
+      TELEGRAM_MCP_HTTP_TOKEN: ${TELEGRAM_MCP_HTTP_TOKEN:-}
+      TELEGRAM_MCP_OAUTH_REDIRECTS: ${TELEGRAM_MCP_OAUTH_REDIRECTS:-}
+      TELEGRAM_MCP_SIGN_IN_DAYS: ${TELEGRAM_MCP_SIGN_IN_DAYS:-}
+      TELEGRAM_EXPOSED_TOOLS: ${TELEGRAM_EXPOSED_TOOLS:-all}
+      TELEGRAM_MEDIA_BASE_URL: https://${DOMAIN}
+      # Only the proxy reaches these ports, so the client address it reports can be believed.
+      TELEGRAM_MCP_TRUST_PROXY: "1"
+      # The setup page saves the settings; restart to load them.
+      TELEGRAM_MCP_RESTART_ON_CHANGE: "1"
+    # This computer only: for a proxy of your own instead of the caddy service.
+    ports: ["127.0.0.1:${MCP_LOCAL_PORT:-8765}:8765"]
+
+  web:
+    <<: *app
+    command: [telegram-mcp-login, --serve, --host, 0.0.0.0, --port, "8766"]
+    environment:
+      TELEGRAM_MCP_PUBLIC_URL: https://${DOMAIN}
+      TELEGRAM_MCP_WEB_PASSCODE: ${TELEGRAM_MCP_WEB_PASSCODE:?set TELEGRAM_MCP_WEB_PASSCODE in .env}
+      # Only to refuse one passcode for both.
+      TELEGRAM_MCP_PASSCODE: ${TELEGRAM_MCP_PASSCODE}
+      TELEGRAM_MCP_TRUST_PROXY: "1"
+    ports: ["127.0.0.1:${WEB_LOCAL_PORT:-8766}:8766"]
+
+  # HTTPS with a certificate that renews itself. Started by COMPOSE_PROFILES=caddy in .env; leave
+  # that out when another proxy already uses ports 80 and 443.
+  caddy:
+    image: caddy:2
+    profiles: [caddy]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
+
+volumes:
+  data:
+  caddy-data:
+  caddy-config:
