@@ -98,6 +98,17 @@ fn trim_separator(path: &Path) -> String {
     }
 }
 
+/// Whether an app that may use `folder` could reach one of the `private` folders, by being above
+/// or inside it.
+pub(crate) fn reaches(folder: &str, private: &[PathBuf]) -> bool {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let folder = real(Path::new(folder));
+    private
+        .iter()
+        .map(|p| real(p))
+        .any(|p| p.starts_with(&folder) || folder.starts_with(&p))
+}
+
 /// The settings that save `folders`: new ones are checked, folders already saved are kept as
 /// written. With folders, the server also uses them when an app shares none of its own.
 pub(crate) fn changes(
@@ -134,6 +145,24 @@ mod tests {
     fn env(home: &Path) -> impl Fn(&str) -> Option<String> {
         let home = home.display().to_string();
         move |k| (k == "HOME").then(|| home.clone())
+    }
+
+    #[test]
+    fn folders_with_private_files_are_recognised() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join(".config").join("telegram-mcp");
+        std::fs::create_dir_all(settings.join("inside")).unwrap();
+        std::fs::create_dir_all(dir.path().join("Downloads")).unwrap();
+        let found = |p: &Path| reaches(&p.display().to_string(), std::slice::from_ref(&settings));
+        for above_or_inside in [
+            dir.path().to_path_buf(),
+            dir.path().join(".config"),
+            dir.path().join("Downloads").join(".."),
+            settings.join("inside"),
+        ] {
+            assert!(found(&above_or_inside), "{}", above_or_inside.display());
+        }
+        assert!(!found(&dir.path().join("Downloads")));
     }
 
     #[test]

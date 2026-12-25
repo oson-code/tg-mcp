@@ -20,7 +20,7 @@ use tg_core::secrets::{self, Op, Outcome, SecretStore};
 use tokio::sync::Notify;
 use tower::ServiceExt as _;
 
-use super::{App, routes, settings};
+use super::{App, hosted::Hosted, routes, settings};
 
 const TOKEN: &str = "5f0c1e8a9b7d6c5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c";
 const PORT: u16 = 48_123;
@@ -75,6 +75,21 @@ struct Setup<'a> {
     no_server: bool,
     /// The Telegram the page reaches; unreachable without one.
     telegram: Option<MockTelegram>,
+    /// The page runs on a server, behind this passcode.
+    hosted: Option<fn() -> Hosted>,
+}
+
+const SITE: &str = "tg.example.com";
+const WEB_PASSCODE: &str = "correct horse battery";
+
+fn hosted() -> Hosted {
+    Hosted::from_env(|k| match k {
+        "TELEGRAM_MCP_PUBLIC_URL" => Some(format!("https://{SITE}")),
+        "TELEGRAM_MCP_WEB_PASSCODE" => Some(WEB_PASSCODE.to_owned()),
+        "TELEGRAM_MCP_TRUST_PROXY" => Some("1".to_owned()),
+        _ => None,
+    })
+    .unwrap()
 }
 
 /// A page on a temporary directory: `home/` is `HOME`, `bin/` is `PATH`, `settings/.env` is
@@ -139,6 +154,7 @@ impl Page {
         let app = Arc::new(App {
             token: TOKEN.to_owned(),
             port: PORT,
+            hosted: setup.hosted.map(|make| make()),
             env,
             settings,
             secrets: Arc::clone(&keychain) as Arc<dyn SecretStore>,
@@ -1964,4 +1980,216 @@ async fn an_account_is_logged_out_on_telegram_first() {
     );
     assert_eq!(tg.sent("auth.logOut").len(), 1);
     assert_eq!(page.file(), "TELEGRAM_API_ID=5\n");
+}
+
+// ---------------------------------------------------------------------------------------------
+// On a server
+
+/// A request to the hosted page as its own scripts and forms make it.
+fn from_browser(method: &Method, path: &str, cookie: Option<&str>) -> axum::http::request::Builder {
+    let mut req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, SITE)
+        .header("x-forwarded-for", "192.0.2.1");
+    if *method != Method::GET {
+        req = req.header(header::ORIGIN, format!("https://{SITE}"));
+    }
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+    }
+    req
+}
+
+fn unlock(passcode: &str) -> Request<Body> {
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("passcode", passcode)
+        .finish();
+    from_browser(&Method::POST, "/unlock", None)
+        .body(Body::from(form))
+        .unwrap()
+}
+
+/// Types the passcode; returns the cookie the browser keeps.
+async fn open_page(app: &Arc<App>) -> String {
+    let res = routes(Arc::clone(app))
+        .oneshot(unlock(WEB_PASSCODE))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(res.headers()[header::LOCATION], "/");
+    let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
+    for part in ["; Secure", "; HttpOnly", "; SameSite=Strict", "; Path=/"] {
+        assert!(cookie.contains(part), "{cookie}");
+    }
+    assert!(cookie.starts_with("__Host-"), "{cookie}");
+    cookie.split(';').next().unwrap().to_owned()
+}
+
+fn hosted_page() -> Page {
+    Page::with(&Setup {
+        file: Some("TELEGRAM_ALLOWED_CHAT_IDS=-100123\n"),
+        hosted: Some(hosted),
+        ..Setup::default()
+    })
+}
+
+#[tokio::test]
+async fn nothing_of_the_hosted_page_opens_without_the_passcode() {
+    let page = hosted_page();
+    let before = page.file();
+    let forged = format!("__Host-tgmcp={}", "a".repeat(43));
+    for (method, path, body, _) in api_routes() {
+        for cookie in [None, Some(forged.as_str()), Some("__Host-tgmcp=")] {
+            // The token of the local page opens nothing here.
+            let req = from_browser(&method, path, cookie)
+                .header("x-setup-token", TOKEN)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.clone().unwrap_or_default().to_string()))
+                .unwrap();
+            let (status, answer) = send(&page.app, req).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+            assert_eq!(answer["signed_out"], true);
+        }
+    }
+    assert_eq!(page.file(), before);
+    // The files of the page are not served either, only the question for the passcode.
+    for path in ["/", "/index.html", "/icon.png", "/anything"] {
+        let req = from_browser(&Method::GET, path, None);
+        let res = routes(Arc::clone(&page.app))
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let csp = res.headers()[header::CONTENT_SECURITY_POLICY].clone();
+        assert!(csp.to_str().unwrap().contains("default-src 'none'"));
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(text.contains("action=\"/unlock\""), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn the_passcode_opens_the_hosted_page() {
+    let page = hosted_page();
+    let cookie = open_page(&page.app).await;
+    let state = |cookie: String| {
+        from_browser(&Method::GET, "/api/state", Some(&cookie))
+            .header("x-setup-token", "")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (status, answer) = send(&page.app, state(cookie.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        answer["hosted"],
+        json!({ "mcp_url": format!("https://{SITE}/mcp") })
+    );
+    // It can be changed from here, but the apps of the server cannot.
+    let access = |cookie: &str| {
+        from_browser(&Method::POST, "/api/access", Some(cookie))
+            .header(header::CONTENT_TYPE, "application/json")
+    };
+    let all = || Body::from(json!({ "mode": "all" }).to_string());
+    let req = access(&cookie).header("x-setup-token", "");
+    let (status, _) = send(&page.app, req.body(all()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!page.file().contains("-100123"));
+    // Without the page's own header the request is not from its scripts.
+    let (status, _) = send(&page.app, access(&cookie).body(all()).unwrap()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let req = from_browser(&Method::GET, "/api/clients", Some(&cookie)).header("x-setup-token", "");
+    let (status, _) = send(&page.app, req.body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Another browser has its own session, and signing out ends only this one.
+    let other = open_page(&page.app).await;
+    assert_ne!(cookie, other);
+    let req = from_browser(&Method::POST, "/api/finish", Some(&cookie))
+        .header("x-setup-token", "")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&page.app, req).await.0, StatusCode::OK);
+    let (status, _) = send(&page.app, state(cookie)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = send(&page.app, state(other)).await;
+    assert_eq!(status, StatusCode::OK);
+    // The page itself keeps running.
+    let stopped = tokio::time::timeout(Duration::from_millis(20), page.app.stop.notified()).await;
+    assert!(stopped.is_err());
+}
+
+#[tokio::test]
+async fn the_hosted_page_refuses_other_sites_and_guesses() {
+    let page = hosted_page();
+    let cookie = open_page(&page.app).await;
+    let with = |host: &str, origin: Option<&str>| {
+        let mut req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/access")
+            .header(header::HOST, host)
+            .header(header::COOKIE, &cookie)
+            .header("x-setup-token", "")
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(o) = origin {
+            req = req.header(header::ORIGIN, o);
+        }
+        req.body(Body::from(json!({ "mode": "all" }).to_string()))
+            .unwrap()
+    };
+    let own = format!("https://{SITE}");
+    for host in [
+        "evil.example",
+        "127.0.0.1:48123",
+        "tg.example.com.evil.example",
+    ] {
+        let (status, _) = send(&page.app, with(host, Some(&own))).await;
+        assert_eq!(status, StatusCode::MISDIRECTED_REQUEST, "{host}");
+    }
+    for origin in [
+        None,
+        Some("null"),
+        Some("https://evil.example"),
+        Some("http://tg.example.com"),
+    ] {
+        let (status, _) = send(&page.app, with(SITE, origin)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{origin:?}");
+    }
+
+    for _ in 0..5 {
+        let (status, _) = send(&page.app, unlock("wrong passcode")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, _) = send(&page.app, unlock(WEB_PASSCODE)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    // Who is signed in already is not affected.
+    let (status, _) = send(&page.app, with(SITE, Some(&own))).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn hosted_apps_cannot_be_given_the_session() {
+    let page = hosted_page();
+    let cookie = open_page(&page.app).await;
+    let before = page.file();
+    let settings = page.app.settings.clone().unwrap();
+    let folder = settings.parent().unwrap();
+    let ask = |folder: &std::path::Path| {
+        from_browser(&Method::POST, "/api/folders", Some(&cookie))
+            .header("x-setup-token", "")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "folders": [folder] }).to_string()))
+            .unwrap()
+    };
+    for private in [folder, folder.parent().unwrap()] {
+        let (status, answer) = send(&page.app, ask(private)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let error = answer["error"].as_str().unwrap();
+        assert!(error.contains("holds the Telegram session"), "{error}");
+    }
+    assert_eq!(page.file(), before);
+    let shared = tempfile::tempdir().unwrap();
+    let (status, _) = send(&page.app, ask(shared.path())).await;
+    assert_eq!(status, StatusCode::OK);
 }

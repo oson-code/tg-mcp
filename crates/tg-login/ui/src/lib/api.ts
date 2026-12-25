@@ -15,6 +15,10 @@ function takeToken(): string {
 
 const token = takeToken();
 
+// Set once the server says the page runs on a server (telegram-mcp-login --serve). There a
+// session cookie opens the page instead of the token.
+let onServer = false;
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -36,11 +40,18 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError('The setup server stopped. Run telegram-mcp-login --web again.', 0);
+    throw new ApiError(
+      onServer
+        ? 'The server did not answer. Check your connection and try again.'
+        : 'The setup server stopped. Run telegram-mcp-login --web again.',
+      0,
+    );
   }
   const text = await res.text();
   const data: unknown = text ? JSON.parse(text) : null;
   if (!res.ok) {
+    // The session on the server ended: its first page asks for the passcode again.
+    if (data && typeof data === 'object' && 'signed_out' in data) location.replace('/');
     const message =
       data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
         ? data.error
@@ -53,6 +64,12 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
 export const get = <T>(path: string) => call<T>('GET', path);
 export const post = <T>(path: string, body: unknown = {}) => call<T>('POST', path, body);
 export const hasToken = token !== '';
+
+export async function loadState(): Promise<State> {
+  const state = await get<State>('/state');
+  onServer = state.hosted !== null;
+  return state;
+}
 
 // Shapes of the server's answers.
 
@@ -97,6 +114,8 @@ export interface State {
   // The first read of the saved secrets from the system keychain.
   keychain_read: KeychainRead;
   os: string;
+  // Set when the page runs on a server: the address AI apps connect to.
+  hosted: { mcp_url: string } | null;
 }
 
 export interface KeychainRead {

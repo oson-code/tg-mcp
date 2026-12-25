@@ -474,6 +474,7 @@ mod tests {
         Arc::new(App {
             token: String::new(),
             port: 0,
+            hosted: None,
             env,
             settings: Some(settings.to_path_buf()),
             secrets: Arc::new(store),

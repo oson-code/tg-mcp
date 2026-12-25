@@ -4,11 +4,15 @@
 //! the assistant may use and connects MCP clients. Only this machine can reach it: it listens
 //! on the loopback address, answers only requests for its own host name, and every API call
 //! carries a token that exists only in the address printed (and opened) at start.
+//!
+//! `--serve` runs the same page on a server, where it stays up and a passcode opens it (see
+//! [`hosted`]).
 
 mod chats;
 pub(crate) mod clients;
 pub(crate) mod config_file;
 mod folders;
+mod hosted;
 mod login;
 #[cfg(test)]
 mod route_tests;
@@ -16,7 +20,8 @@ pub(crate) mod settings;
 mod update;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -102,6 +107,8 @@ pub(crate) type Vars = Box<dyn Fn(&str) -> Option<OsString> + Send + Sync>;
 pub(crate) struct App {
     token: String,
     port: u16,
+    /// The passcode and its sessions, when the page runs on a server.
+    hosted: Option<hosted::Hosted>,
     pub(crate) env: Env,
     /// The settings file, when one can be named.
     pub(crate) settings: Option<PathBuf>,
@@ -130,8 +137,20 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Serves the setup page until the user finishes, presses Ctrl-C or leaves it idle.
-pub(crate) fn run(env: Env, open: bool) -> ExitCode {
+/// How the page is reached.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Mode {
+    /// `--web`: from this computer, until the user finishes, presses Ctrl-C or leaves it idle.
+    Local {
+        /// Open the page in the default browser.
+        open: bool,
+    },
+    /// `--serve`: from the internet, through a reverse proxy, until it is stopped.
+    Hosted { host: IpAddr, port: u16 },
+}
+
+/// Serves the setup page.
+pub(crate) fn run(env: Env, mode: Mode) -> ExitCode {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -142,14 +161,27 @@ pub(crate) fn run(env: Env, open: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(serve(env, open))
+    runtime.block_on(serve(env, mode))
 }
 
-async fn serve(env: Env, open: bool) -> ExitCode {
-    let listener = match tokio::net::TcpListener::bind(("127.0.0.1", 0)).await {
+async fn serve(env: Env, mode: Mode) -> ExitCode {
+    let (address, hosted) = match mode {
+        Mode::Local { .. } => (SocketAddr::from(([127, 0, 0, 1], 0)), None),
+        Mode::Hosted { host, port } => match hosted::Hosted::from_env(|k| env.get(k)) {
+            Ok(h) => (SocketAddr::new(host, port), Some(h)),
+            Err(e) => {
+                println!("Error: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+    };
+    let listener = match tokio::net::TcpListener::bind(address).await {
         Ok(l) => l,
         Err(e) => {
-            println!("Error: the setup page cannot listen on 127.0.0.1: {e}");
+            println!(
+                "Error: the setup page cannot listen on {}: {e}",
+                address.ip()
+            );
             return ExitCode::FAILURE;
         }
     };
@@ -175,6 +207,7 @@ async fn serve(env: Env, open: bool) -> ExitCode {
     let app = Arc::new(App {
         token: token.clone(),
         port,
+        hosted,
         env,
         settings,
         secrets,
@@ -189,36 +222,83 @@ async fn serve(env: Env, open: bool) -> ExitCode {
         stop: Notify::new(),
     });
 
-    let url = format!("http://127.0.0.1:{port}/#{token}");
-    println!("telegram-mcp setup\n");
-    println!("Open this address in your browser to continue:\n\n  {url}\n");
-    if open && open_browser(&url) {
-        println!("It should have opened by itself.");
+    if let Some(h) = &app.hosted {
+        println!(
+            "Serving the setup page of {} on {address}.",
+            h.url().origin()
+        );
     }
-    println!("Leave this window open while you use the page. Press Ctrl-C to stop.");
+    if let Mode::Local { open } = mode {
+        let url = format!("http://127.0.0.1:{port}/#{token}");
+        println!("telegram-mcp setup\n");
+        println!("Open this address in your browser to continue:\n\n  {url}\n");
+        if open && open_browser(&url) {
+            println!("It should have opened by itself.");
+        }
+        println!("Leave this window open while you use the page. Press Ctrl-C to stop.");
+    }
 
     let router = routes(Arc::clone(&app));
-    let watch = Arc::clone(&app);
-    let shutdown = async move {
-        let idle = async {
-            loop {
-                tokio::time::sleep(Duration::from_secs(60)).await;
-                let seen = watch.last_seen.load(Ordering::Relaxed);
-                if now_secs().saturating_sub(seen) > IDLE_LIMIT.as_secs() {
-                    println!("\nThe page was not used for an hour; stopping.");
-                    break;
-                }
-            }
-        };
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => println!(),
-            () = watch.stop.notified() => println!("\nSetup finished."),
-            () = idle => {}
-        }
-    };
-    let served = axum::serve(listener, router)
+    let shutdown = until_done(Arc::clone(&app));
+    // The hosted page counts wrong passcodes per client address.
+    let service = router.into_make_service_with_connect_info::<SocketAddr>();
+    let served = axum::serve(listener, service)
         .with_graceful_shutdown(shutdown)
         .await;
+    release(&app).await;
+    match served {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            println!("Error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Waits until the page should stop. The hosted page stops only when it is told to; when it is
+/// not used it lets go of its Telegram connections instead.
+async fn until_done(app: Arc<App>) {
+    let idle_limit = match app.hosted {
+        Some(_) => hosted::IDLE_LIMIT,
+        None => IDLE_LIMIT,
+    };
+    let idle = async {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let seen = app.last_seen.load(Ordering::Relaxed);
+            if now_secs().saturating_sub(seen) <= idle_limit.as_secs() {
+                continue;
+            }
+            if app.hosted.is_none() {
+                println!("\nThe page was not used for an hour; stopping.");
+                break;
+            }
+            release(&app).await;
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => println!(),
+        () = terminated() => {}
+        () = app.stop.notified() => println!("\nSetup finished."),
+        () = idle => {}
+    }
+}
+
+/// Waits for SIGTERM, which is how services and containers are stopped.
+async fn terminated() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            terminate.recv().await;
+            return;
+        }
+    }
+    std::future::pending::<()>().await;
+}
+
+/// Ends a login in progress and closes the connection of the chat picker.
+async fn release(app: &App) {
     let mut setup = app.setup.lock().await;
     if let Some(l) = setup.login.take() {
         l.stop(true);
@@ -226,13 +306,6 @@ async fn serve(env: Env, open: bool) -> ExitCode {
     setup.pager = None;
     if let Some((_, client)) = setup.chats.take() {
         client.disconnect().await;
-    }
-    match served {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            println!("Error: {e}");
-            ExitCode::FAILURE
-        }
     }
 }
 
@@ -255,7 +328,16 @@ fn open_browser(url: &str) -> bool {
 }
 
 fn routes(app: Arc<App>) -> Router {
+    // AI apps on a server are nobody's: there the page shows the address to connect to.
+    let clients = match app.hosted {
+        Some(_) => Router::new(),
+        None => Router::new()
+            .route("/clients", get(client_list))
+            .route("/clients/{id}", post(connect_client))
+            .route("/clients/{id}/disconnect", post(disconnect_client)),
+    };
     let api = Router::new()
+        .merge(clients)
         .route("/state", get(state))
         .route("/credentials", post(set_credentials))
         .route("/keychain/read", post(read_keychain))
@@ -271,20 +353,26 @@ fn routes(app: Arc<App>) -> Router {
         .route("/chats", post(chats))
         .route("/access", post(set_access))
         .route("/folders", post(set_folders))
-        .route("/clients", get(client_list))
-        .route("/clients/{id}", post(connect_client))
-        .route("/clients/{id}/disconnect", post(disconnect_client))
         .route("/update", get(update_notice))
         .route("/finish", post(finish))
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(&app),
             require_token,
-        ));
-    Router::new()
+        ))
+        .fallback(|| async { StatusCode::NOT_FOUND });
+    let page = Router::new()
         .nest("/api", api)
         .fallback(asset)
-        .layer(middleware::from_fn_with_state(Arc::clone(&app), guard))
-        .with_state(app)
+        .layer(middleware::from_fn_with_state(Arc::clone(&app), guard));
+    // Outermost, so nothing of the page is reached without the passcode.
+    let page = match app.hosted {
+        Some(_) => page.layer(middleware::from_fn_with_state(
+            Arc::clone(&app),
+            hosted::gate,
+        )),
+        None => page,
+    };
+    page.with_state(app)
 }
 
 fn same_bytes(a: &[u8], b: &[u8]) -> bool {
@@ -294,26 +382,29 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 /// Answers only requests addressed to this page (no DNS rebinding) from this page (no
 /// cross-site posts).
 async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
-    let ours = [
-        format!("127.0.0.1:{}", app.port),
-        format!("localhost:{}", app.port),
-    ];
-    let host = req
-        .headers()
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("");
-    if !ours.iter().any(|o| o == host) {
-        return StatusCode::MISDIRECTED_REQUEST.into_response();
-    }
-    if req.method() != Method::GET
-        && let Some(origin) = req
+    // The hosted page has checked its own address in `hosted::gate`.
+    if app.hosted.is_none() {
+        let ours = [
+            format!("127.0.0.1:{}", app.port),
+            format!("localhost:{}", app.port),
+        ];
+        let host = req
             .headers()
-            .get(header::ORIGIN)
+            .get(header::HOST)
             .and_then(|h| h.to_str().ok())
-        && !ours.iter().any(|o| origin == format!("http://{o}"))
-    {
-        return StatusCode::FORBIDDEN.into_response();
+            .unwrap_or("");
+        if !ours.iter().any(|o| o == host) {
+            return StatusCode::MISDIRECTED_REQUEST.into_response();
+        }
+        if req.method() != Method::GET
+            && let Some(origin) = req
+                .headers()
+                .get(header::ORIGIN)
+                .and_then(|h| h.to_str().ok())
+            && !ours.iter().any(|o| origin == format!("http://{o}"))
+        {
+            return StatusCode::FORBIDDEN.into_response();
+        }
     }
     app.last_seen.store(now_secs(), Ordering::Relaxed);
     let mut res = next.run(req).await;
@@ -337,17 +428,23 @@ async fn guard(State(app): State<Arc<App>>, req: Request, next: Next) -> Respons
     res
 }
 
-/// API calls carry the page token.
+/// API calls carry the page token. On a server the session cookie stands for it, and the
+/// header only has to be there: another site cannot add it to a request.
 async fn require_token(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
     req: Request,
     next: Next,
 ) -> Response {
-    let given = headers
-        .get("x-setup-token")
-        .map_or_default(HeaderValue::as_bytes);
-    if same_bytes(given, app.token.as_bytes()) {
+    let given = headers.get("x-setup-token");
+    let known = match app.hosted {
+        Some(_) => given.is_some(),
+        None => same_bytes(
+            given.map_or_default(HeaderValue::as_bytes),
+            app.token.as_bytes(),
+        ),
+    };
+    if known {
         next.run(req).await
     } else {
         (StatusCode::UNAUTHORIZED, Json(json!({ "error": "This page address is out of date. Open the address printed in the terminal." })))
@@ -474,6 +571,7 @@ async fn state(State(app): State<Arc<App>>) -> Reply {
         "server": { "path": server.display().to_string(), "found": server.is_file() },
         "keychain_read": reading,
         "os": std::env::consts::OS,
+        "hosted": app.hosted.as_ref().map(|h| json!({ "mcp_url": h.url().join("/mcp") })),
     })))
 }
 
@@ -915,6 +1013,30 @@ async fn set_folders(State(app): State<Arc<App>>, Json(input): Json<FoldersIn>) 
         std::env::var(k).ok()
     })
     .map_err(Failure::bad)?;
+    if app.hosted.is_some() {
+        let private: Vec<PathBuf> = [
+            app.settings
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf),
+            tg_core::userdirs::state_dir(|k| std::env::var(k).ok()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let typed = |f: &String| folders::check(f, |k| std::env::var(k).ok()).ok();
+        if let Some(bad) = input
+            .folders
+            .iter()
+            .filter_map(typed)
+            .find(|f| folders::reaches(f, &private))
+        {
+            return Err(Failure::bad(format!(
+                "{bad} holds the Telegram session of this server, so apps cannot use it. \
+                 Choose a folder such as Downloads."
+            )));
+        }
+    }
     let changes: Vec<(&str, Option<&str>)> =
         changes.iter().map(|(k, v)| (*k, v.as_deref())).collect();
     settings::save(&app, &changes).await?;
@@ -976,7 +1098,9 @@ async fn disconnect_client(State(app): State<Arc<App>>, UrlPath(id): UrlPath<Str
 
 /// A newer release, if there is one; the page asks once when it loads.
 async fn update_notice(State(app): State<Arc<App>>) -> Reply {
-    let found = if update::disabled(app.env.get(update::OPT_OUT).as_deref()) {
+    // The command it shows updates the programs of this computer, not a container.
+    let found = if app.hosted.is_some() || update::disabled(app.env.get(update::OPT_OUT).as_deref())
+    {
         None
     } else {
         update::check(update::LATEST, env!("CARGO_PKG_VERSION"), update::TIMEOUT).await
@@ -984,8 +1108,14 @@ async fn update_notice(State(app): State<Arc<App>>) -> Reply {
     Ok(Json(json!({ "update": found })))
 }
 
-async fn finish(State(app): State<Arc<App>>) -> Reply {
-    app.stop.notify_one();
+/// Stops the page or, on a server, signs this browser out.
+async fn finish(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply {
+    if let Some(h) = &app.hosted {
+        h.sign_out(&headers);
+        release(&app).await;
+    } else {
+        app.stop.notify_one();
+    }
     Ok(Json(Value::Null))
 }
 

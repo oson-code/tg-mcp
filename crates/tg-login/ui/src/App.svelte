@@ -14,7 +14,16 @@
   import Setup from './screens/Setup.svelte';
   import Finished from './screens/Finished.svelte';
   import Keychain from './screens/Keychain.svelte';
-  import { get, hasToken, post, type KeychainRead, type State, type Step } from './lib/api';
+  import {
+    ApiError,
+    get,
+    hasToken,
+    loadState,
+    post,
+    type KeychainRead,
+    type State,
+    type Step,
+  } from './lib/api';
 
   type Screen =
     | { name: 'loading' }
@@ -37,18 +46,11 @@
   let skipKeychain = false;
 
   async function refresh() {
-    info = await get<State>('/state');
+    info = await loadState();
     return info;
   }
 
   async function boot() {
-    if (!hasToken) {
-      screen = {
-        name: 'broken',
-        message: 'Open the address printed in the terminal by telegram-mcp-login --web.',
-      };
-      return;
-    }
     try {
       const s = await refresh();
       if (!skipKeychain && s.keychain_read.state !== 'done') {
@@ -64,7 +66,13 @@
         chooseMethod('');
       }
     } catch (err) {
-      screen = { name: 'broken', message: (err as Error).message };
+      const noToken = !hasToken && err instanceof ApiError && err.status === 401;
+      screen = {
+        name: 'broken',
+        message: noToken
+          ? 'Open the address printed in the terminal by telegram-mcp-login --web.'
+          : (err as Error).message,
+      };
     }
   }
 

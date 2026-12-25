@@ -8,6 +8,7 @@
   import Copy from '@lucide/svelte/icons/copy';
   import Folder from '@lucide/svelte/icons/folder';
   import FolderLock from '@lucide/svelte/icons/folder-lock';
+  import Link from '@lucide/svelte/icons/link';
   import Moon from '@lucide/svelte/icons/moon';
   import Phone from '@lucide/svelte/icons/phone';
   import Plus from '@lucide/svelte/icons/plus';
@@ -50,6 +51,16 @@
   }
 
   let { info, onaddaccount, onrelogin, onfinish, onchanged }: Props = $props();
+
+  // On a server nothing is installed or restarted by hand, so the texts differ.
+  const hosted = $derived(info.hosted);
+  const here = $derived(hosted ? 'this server' : 'this computer');
+  const claudeCode = $derived(
+    hosted ? `claude mcp add --scope user --transport http telegram ${hosted.mcp_url}` : '',
+  );
+  const savedText = $derived(
+    hosted ? 'Saved. Connected apps use it in a few seconds.' : 'Saved',
+  );
 
   const labels = $derived(info.accounts.map((a) => a.label));
   const main = $derived(labels.includes('') ? '' : (labels[0] ?? ''));
@@ -165,7 +176,7 @@
 
   onMount(() => {
     for (const label of labels) loadAccount(label);
-    loadClients().catch((err) => toast((err as Error).message, true));
+    if (!hosted) loadClients().catch((err) => toast((err as Error).message, true));
     if (access.mode !== 'all') loadChats();
     newerVersion().then((u) => (update = u));
   });
@@ -175,7 +186,7 @@
     access = { mode, chats: ids };
     try {
       access = await post<Access>('/access', { mode, chats: ids });
-      toast('Saved');
+      toast(savedText);
       onchanged();
     } catch (err) {
       access = before;
@@ -241,7 +252,7 @@
     folderBusy = true;
     try {
       folders = (await post<{ folders: string[] }>('/folders', { folders: list })).folders;
-      toast('Saved. Restart your AI apps to use it.');
+      toast(hosted ? savedText : 'Saved. Restart your AI apps to use it.');
       onchanged();
       return '';
     } catch (err) {
@@ -288,8 +299,8 @@
       const res = await post<{ logged_out: boolean }>('/accounts/remove', { label, local });
       toast(
         res.logged_out
-          ? 'Logged out and removed from this computer.'
-          : 'The account was removed from this computer.',
+          ? `Logged out and removed from ${here}.`
+          : `The account was removed from ${here}.`,
       );
       onchanged();
     } catch (err) {
@@ -332,7 +343,8 @@
     finishing = true;
     try {
       await post('/finish');
-      onfinish();
+      if (hosted) location.replace('/');
+      else onfinish();
     } catch (err) {
       toast((err as Error).message, true);
       finishing = false;
@@ -547,6 +559,38 @@
       </p>
     </section>
 
+    {#if hosted}
+      <section class="section" aria-labelledby="connect-title">
+        <h3 class="section-title" id="connect-title">Connect your AI apps</h3>
+        <ListItem
+          onclick={() => copyText(hosted.mcp_url)}
+          title={hosted.mcp_url}
+          subtitle="Server address. Press to copy."
+          multiline
+        >
+          {#snippet icon()}<Link />{/snippet}
+          {#snippet trailing()}<Copy size={20} />{/snippet}
+        </ListItem>
+        <p class="footnote">
+          <strong>Claude on the web, desktop and phone:</strong> open
+          claude.ai/customize/connectors, choose Add, Add custom connector, and paste the address.
+          The connector is then part of your Claude account.
+        </p>
+        <ListItem
+          onclick={() => copyText(claudeCode)}
+          title="Claude Code"
+          subtitle={claudeCode}
+          multiline
+        >
+          {#snippet icon()}<Terminal />{/snippet}
+          {#snippet trailing()}<Copy size={20} />{/snippet}
+        </ListItem>
+        <p class="footnote">
+          Then run /mcp in Claude Code and choose telegram to sign in. Each app asks for the app
+          passcode once, on a page of this server. It is not the passcode that opens this page.
+        </p>
+      </section>
+    {:else}
     <section class="section" aria-labelledby="apps-title">
       <h3 class="section-title" id="apps-title">Connect your AI apps</h3>
       {#if !info.server.found}
@@ -611,6 +655,7 @@
         copy. Your session stays on this computer.
       </p>
     </section>
+    {/if}
 
     <section class="section" aria-labelledby="accounts-title">
       <h3 class="section-title" id="accounts-title">Accounts</h3>
@@ -642,7 +687,7 @@
             <Button
               variant="text"
               round
-              aria-label="Remove {accountName(label)} from this computer"
+              aria-label="Remove {accountName(label)} from {here}"
               onclick={() => (removing = label)}
             >
               <Trash size={20} />
@@ -657,7 +702,9 @@
 
     <section class="section">
       <div class="finish">
-        <Button onclick={finish} loading={finishing}>Finish setup</Button>
+        <Button onclick={finish} loading={finishing}>
+          {hosted ? 'Lock this page' : 'Finish setup'}
+        </Button>
       </div>
     </section>
 
@@ -678,13 +725,17 @@
           <p class="footnote">
             {info.secrets === 'keychain'
               ? 'Your session is kept in the system keychain. The settings file holds only the other settings.'
-              : 'Your session is kept in a private file that only you can read.'}
+              : hosted
+                ? 'Your session is kept in a private file on the server.'
+                : 'Your session is kept in a private file that only you can read.'}
           </p>
+          {#if !hosted}
           <p class="footnote">
             To remove telegram-mcp from this computer, run <code>telegram-mcp-login --uninstall</code>
             in a terminal. It takes telegram-mcp out of your AI apps and deletes its settings and
             keychain items, then lists what is left to delete by hand.
           </p>
+          {/if}
         </div>
       {/if}
     </section>
@@ -761,7 +812,7 @@
     }}
   >
     <p class="modal-text">
-      {folderChoices.length ? 'Or type' : 'Type'} the full path of a folder on this computer, such as
+      {folderChoices.length ? 'Or type' : 'Type'} the full path of a folder on {here}, such as
       {info.os === 'windows' ? 'C:\\Users\\you\\Documents' : '~/Documents'}. Folders inside it are
       included.
     </p>
@@ -794,7 +845,7 @@
 
 <Modal open={removing !== null} title="Remove account" onclose={() => !removeBusy && (removing = null)}>
   <p class="modal-text">
-    Log out of {removing !== null ? accountName(removing) : ''} and remove it from this computer? Telegram
+    Log out of {removing !== null ? accountName(removing) : ''} and remove it from {here}? Telegram
     ends this session and it is deleted here. The account itself stays as it is.
   </p>
   {#snippet footer()}
@@ -848,7 +899,7 @@
 >
   <p class="modal-text">{removeFailed?.message}</p>
   <p class="modal-text">
-    Remove {removeFailed ? accountName(removeFailed.label) : ''} from this computer anyway? The session
+    Remove {removeFailed ? accountName(removeFailed.label) : ''} from {here} anyway? The session
     then stays active on Telegram until you end it in the Telegram app under Settings, Devices.
   </p>
   {#snippet footer()}

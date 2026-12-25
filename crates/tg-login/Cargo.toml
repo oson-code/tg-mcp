@@ -19,6 +19,7 @@ tg-net.workspace = true
 tg-mtsender.workspace = true
 tg-session.workspace = true
 tg-core.workspace = true
+tg-gate.workspace = true
 qrcode = { workspace = true, features = ["svg"] }
 zeroize.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "signal", "net", "process", "fs"] }
@@ -27,6 +28,8 @@ serde.workspace = true
 serde_json.workspace = true
 getrandom.workspace = true
 hex.workspace = true
+sha2.workspace = true
+url.workspace = true
 jsonc-parser.workspace = true
 reqwest.workspace = true
 
