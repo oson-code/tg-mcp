@@ -3,6 +3,19 @@
 This project is based on [telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs).
 Versions up to 0.4.0 are releases of that project.
 
+## Unreleased
+
+### Changed
+
+- The setup page has tabs: Chats, Folders, Apps and Account. The account's name and the button that
+  locks or finishes the page stay at the top. An account that needs a new login is pointed out on
+  every tab.
+
+### Fixed
+
+- The server installer says so when a release has no server files, instead of reporting a damaged
+  download.
+
 ## 0.5.0 - 2026-12-25
 
 Runs on a server, so AI apps can use it from everywhere.
