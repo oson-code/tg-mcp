@@ -1,0 +1,58 @@
+# Assumptions
+
+Guesses made while building this project that still need a real answer. Each ID matches a
+`TODO(assumption A-NNN)` block in the code. Managed per the `assumption-todos` skill.
+
+## Open
+
+### A-001 — the server has a hostname of its own
+- **Where:** `.env.example` (`DOMAIN`)
+- **Assumed:** tg-mcp.osoncode.uz is the public landing page, so the server uses another name.
+- **Question:** Which hostname should the MCP server and its setup page use?
+- **Key points:**
+  - One name cannot point at GitHub Pages and at the server at the same time.
+  - Only DOMAIN changes, and its DNS record.
+  - Who can answer: the project owner.
+- **Raised:** 2026-12-25
+
+### A-002 — a passcode has at least 12 characters
+- **Where:** `crates/tg-gate/src/passcode.rs` (`MIN_CHARS`, test), `.env.example`
+- **Assumed:** 12 characters are the shortest passcode worth accepting on a public address.
+- **Question:** Is a 12-character minimum acceptable, or do you want short PIN-style passcodes?
+- **Key points:**
+  - Shorter ones are quicker to type but rely on the attempt limits alone.
+  - Only MIN_CHARS changes, with the .env.example and docs/configuration.md text.
+  - Who can answer: the project owner.
+- **Raised:** 2026-12-25
+
+### A-003 — an app that is not used for 30 days must sign in again
+- **Where:** `crates/tg-mcp/src/settings.rs` (`DEFAULT_SIGN_IN_DAYS`, test), `.env.example`
+- **Assumed:** 30 unused days are a fair balance between convenience and a forgotten device.
+- **Question:** After how many unused days should a connected app need the passcode again?
+- **Key points:**
+  - Longer keeps lost devices connected; shorter asks for the passcode more often.
+  - TELEGRAM_MCP_SIGN_IN_DAYS changes it without a new build; only the default is a guess.
+  - Who can answer: the project owner.
+- **Raised:** 2026-12-25
+
+### A-004 — the hosted setup page stays open for 12 hours
+- **Where:** `crates/tg-login/src/web/hosted.rs` (`SESSION_LIFE`), `docs/hosting.md`
+- **Assumed:** a browser may use the setup page for 12 hours before the passcode is asked again.
+- **Question:** How long should the setup page stay open in a browser after the passcode?
+- **Key points:**
+  - Longer leaves Telegram logins and chat limits open on an unattended computer.
+  - Only SESSION_LIFE changes, with the docs/hosting.md text.
+  - Who can answer: the project owner.
+- **Raised:** 2026-12-25
+
+### A-005 — apps on a hosted server cannot read Telegram's login codes
+- **Where:** `crates/tg-tools/src/app.rs` (`LOGIN_CODES`, test), `docs/hosting.md`
+- **Assumed:** no app needs the chat "Telegram" (777000), where login codes arrive.
+- **Question:** Should apps connected to the hosted server be able to read Telegram's service chat?
+- **Key points:**
+  - An app that reads a code can log in elsewhere, and signing the app out does not end that.
+  - Only this block and its row in docs/hosting.md change. Local use is not affected.
+  - Who can answer: the project owner.
+- **Raised:** 2026-12-25
+
+## Resolved

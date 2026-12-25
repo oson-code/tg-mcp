@@ -2,22 +2,21 @@
   <img src="site/img/logo.webp" alt="" width="120" height="120">
 </p>
 
-<h1 align="center">telegram-mcp</h1>
+<h1 align="center">tg-mcp</h1>
 
 <p align="center">
-  Plug your Telegram account into Claude, Cursor, Codex and any other MCP client.<br>
-  One Rust binary, its own MTProto client, 206 tools.
+  Your Telegram, in every AI app. Run it on your own server;<br>
+  Claude connects from anywhere, behind a passcode only you know.
 </p>
 
 <p align="center">
-  <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/IxtiyorXaitov/telegram-mcp-rs?color=2aabee"></a>
-  <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/IxtiyorXaitov/telegram-mcp-rs/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/oson-code/tg-mcp/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/oson-code/tg-mcp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2aabee"></a>
 </p>
 
 <p align="center">
-  <a href="https://tgmcp.github.io/">Website</a> ·
-  <a href="https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest">Download</a> ·
+  <a href="https://tg-mcp.osoncode.uz/">Website</a> ·
+  <a href="docs/hosting.md">Hosting guide</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -28,9 +27,13 @@
   <img src="site/img/screen-picker-dark.webp" alt="Setup page at night: picking chats" width="250">
 </p>
 
+tg-mcp is based on [telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs) by
+Ixtiyor Xaitov, which runs on your own computer. This version adds what a server needs: a
+passcode for the setup page, another one for AI apps, and a Docker setup with HTTPS.
+
 ## What it does
 
-telegram-mcp is a [Model Context Protocol](https://modelcontextprotocol.io) server. Once it is
+tg-mcp is a [Model Context Protocol](https://modelcontextprotocol.io) server. Once it is
 connected, your assistant can work in Telegram the way you would:
 
 - read, search, send, edit, forward, pin and schedule messages, leave drafts, react and vote;
@@ -39,67 +42,47 @@ connected, your assistant can work in Telegram the way you would:
 - look up and manage contacts, your profile and privacy settings;
 - follow new messages and events as they arrive.
 
-You decide which chats it can see. Everything runs on your computer: the session stays in a
-private file there, and nothing goes through a third-party service.
+You decide which chats it can see. The Telegram session stays on your server, and nothing goes
+through a third-party service.
 
-## Quick start
+## Quick start on a server
 
-1. **Install** both programs, `telegram-mcp` (the server) and `telegram-mcp-login`:
-
-   ```sh
-   curl -fsSL https://tgmcp.github.io/install.sh | sh     # macOS and Linux
-   irm https://tgmcp.github.io/install.ps1 | iex          # Windows (PowerShell)
-   ```
-
-2. **Run the setup page:**
-
-   ```sh
-   telegram-mcp-login --web
-   ```
-
-   It opens in your browser. Log in by scanning the QR code with Telegram on your phone, choose
-   the chats the assistant may use, and press **Connect** next to your AI apps.
-3. **Restart your AI app.** Telegram's tools appear in it.
-
-Official releases use the project's Telegram application credentials. Choose **Log in by QR code**
-or **Log in by phone number**. To use your own Telegram application, choose **Developer mode**,
-enter the API ID and hash from [my.telegram.org](https://my.telegram.org/apps), then choose QR or phone.
-Source builds without project credentials require developer mode or credentials in your local settings.
-
-## Install
+You need a Linux server with Docker, a domain name that points at it, and an API ID and hash from
+[my.telegram.org](https://my.telegram.org/apps).
 
 ```sh
-curl -fsSL https://tgmcp.github.io/install.sh | sh     # macOS and Linux
-irm https://tgmcp.github.io/install.ps1 | iex          # Windows (PowerShell)
+git clone https://github.com/oson-code/tg-mcp.git
+cd tg-mcp
+./deploy/setup.sh tg.example.com     # your domain; prints two passcodes
+docker compose up -d --build
 ```
 
-The scripts download the latest release for your system, check it against the release's
-`SHA256SUMS`, and put both programs in `~/.local/bin` (`%LOCALAPPDATA%\Programs\telegram-mcp`
-on Windows, added to your `PATH`). Set `TELEGRAM_MCP_INSTALL_DIR` to install elsewhere, or
-`TELEGRAM_MCP_VERSION=v0.3.1` to pin a version; only the newest release stays published, so an
-older version can no longer be installed this way. On Linux the script takes the glibc build when
-the system has glibc 2.39 or newer, and the static musl build otherwise (Alpine, older
-distributions). Running the script again updates in place, also while the server is running:
-the running copy keeps its old file until it restarts.
+1. Open `https://tg.example.com/`, enter the **setup passcode**, log in to Telegram and choose the
+   chats the assistant may use.
+2. In Claude, open [Connectors](https://claude.ai/customize/connectors), choose **Add**, **Add
+   custom connector**, and paste `https://tg.example.com/mcp`. Enter the **app passcode** when your
+   server asks for it. For Claude Code:
 
-Or take an archive yourself:
+   ```sh
+   claude mcp add --scope user --transport http telegram https://tg.example.com/mcp
+   ```
 
-| System | Archive |
-|---|---|
-| macOS (Apple silicon) | [telegram-mcp-aarch64-apple-darwin.tar.gz](https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest/download/telegram-mcp-aarch64-apple-darwin.tar.gz) |
-| macOS (Intel) | [telegram-mcp-x86_64-apple-darwin.tar.gz](https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest/download/telegram-mcp-x86_64-apple-darwin.tar.gz) |
-| Linux x86_64 (glibc 2.39 or newer) | [telegram-mcp-x86_64-unknown-linux-gnu.tar.gz](https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest/download/telegram-mcp-x86_64-unknown-linux-gnu.tar.gz) |
-| Linux ARM64 (glibc 2.39 or newer) | [telegram-mcp-aarch64-unknown-linux-gnu.tar.gz](https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest/download/telegram-mcp-aarch64-unknown-linux-gnu.tar.gz) |
-| Linux x86_64, static (Alpine, older glibc) | [telegram-mcp-x86_64-unknown-linux-musl.tar.gz](https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest/download/telegram-mcp-x86_64-unknown-linux-musl.tar.gz) |
-| Linux ARM64, static (Alpine, older glibc) | [telegram-mcp-aarch64-unknown-linux-musl.tar.gz](https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest/download/telegram-mcp-aarch64-unknown-linux-musl.tar.gz) |
-| Windows x86_64 | [telegram-mcp-x86_64-pc-windows-msvc.zip](https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest/download/telegram-mcp-x86_64-pc-windows-msvc.zip) |
-| Windows ARM64 | [telegram-mcp-aarch64-pc-windows-msvc.zip](https://github.com/IxtiyorXaitov/telegram-mcp-rs/releases/latest/download/telegram-mcp-aarch64-pc-windows-msvc.zip) |
+The [hosting guide](docs/hosting.md) covers a proxy you already run, other AI apps, updates and
+how the server is protected.
 
-or build from source:
+## On your own computer
+
+Without a server, use the ready-made downloads of
+[telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs#install), or build this version:
 
 ```sh
-cargo install --locked --git https://github.com/IxtiyorXaitov/telegram-mcp-rs telegram-mcp telegram-mcp-login
+cargo install --locked --git https://github.com/oson-code/tg-mcp telegram-mcp telegram-mcp-login
+telegram-mcp-login --web
 ```
+
+The setup page opens in your browser. A build of your own has no Telegram application credentials
+in it, so choose **Developer mode** and enter your API ID and hash. Then log in, choose the chats,
+press **Connect** next to your AI apps, and restart them.
 
 Keep both programs in the same folder: the setup page points your apps at the `telegram-mcp`
 next to it. The video tool (`view_video`) also needs `ffmpeg` and `ffprobe` on the `PATH`;
@@ -237,7 +220,8 @@ MCP_TRANSPORT=http TELEGRAM_MCP_HTTP_TOKEN=$(openssl rand -hex 24) telegram-mcp 
 
 Always set the token: without it, anything that can reach the port can use your account. The
 server refuses to bind to anything but a loopback address (`127.0.0.1`, `::1`, `localhost`)
-unless the token is set. If you expose the port beyond this computer, put TLS in front of it.
+unless the token or a sign-in passcode is set. To reach it from other places, follow the
+[hosting guide](docs/hosting.md), which adds HTTPS and the sign-in.
 
 ## Tools
 
@@ -253,7 +237,7 @@ unless the token is set. If you expose the port beyond this computer, put TLS in
 | Profile | 17 | `get_me`, `update_profile`, `get_privacy_settings`, `list_sessions`, `list_accounts` |
 | Events | 8 | `wait_for_new_message`, `get_messages_after`, `enable_incoming_feed` |
 
-The [website](https://tgmcp.github.io/#tools) lists every tool, with a search box.
+The [website](https://tg-mcp.osoncode.uz/#tools) lists every tool, with a search box.
 
 ## Configuration
 
@@ -272,7 +256,8 @@ The most used:
 | `TELEGRAM_ALLOWED_CHAT_IDS`, `TELEGRAM_BLOCKED_CHAT_IDS` | Chats the assistant may use, or must not |
 | `TELEGRAM_PROXY_TYPE`, `TELEGRAM_PROXY_HOST`, `TELEGRAM_PROXY_PORT`, ... | SOCKS4/5, HTTP or MTProxy (fake-TLS `ee` secrets included) |
 | `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT` | `stdio` (default) or `http` |
-| `TELEGRAM_MCP_HTTP_TOKEN` | Bearer token for the HTTP transport (required to bind anything but localhost) |
+| `TELEGRAM_MCP_HTTP_TOKEN` | Bearer token for the HTTP transport |
+| `TELEGRAM_MCP_PUBLIC_URL`, `TELEGRAM_MCP_PASSCODE` | Sign-in with a passcode for the HTTP transport (this or the token is required to bind anything but localhost) |
 | `TELEGRAM_EXPOSED_TOOLS` | Which tools are offered: `all` (default), `read-only`, or a list such as `none+get_me,list_chats` |
 | `TELEGRAM_ALLOWED_ROOTS` | Folders the file tools may read and write |
 | `TELEGRAM_TRANSCRIBE`, `TELEGRAM_TRANSCRIBE_ENGINE` | Voice transcription: off, on demand or automatic |
@@ -282,8 +267,10 @@ The most used:
 
 ## Privacy and safety
 
-- **Local only.** The server talks to Telegram's servers directly. There is no relay, no
+- **No one in between.** The server talks to Telegram's servers directly. There is no relay, no
   telemetry and no account with anyone else.
+- **Two passcodes on a server.** One opens the setup page, the other connects AI apps, and wrong
+  ones are limited (see [how it is protected](docs/hosting.md#how-it-is-protected)).
 - **Your choice of chats.** The allow and block lists are enforced inside the server, before
   any request reaches Telegram, for reading as well as writing: a blocked chat cannot be read,
   written to, forwarded from or to, or invited into.
@@ -299,10 +286,8 @@ The most used:
 
 ## Status
 
-Version 0.3. Most tools are run against a real account before a release; the protocol stack,
-every transport and the session store are also tested against Telegram's test servers.
-Expect rough edges, and please [open an issue](https://github.com/IxtiyorXaitov/telegram-mcp-rs/issues)
-when you find one.
+Based on telegram-mcp-rs 0.4.0, with hosting added. Expect rough edges, and please
+[open an issue](https://github.com/oson-code/tg-mcp/issues) when you find one.
 
 The Telegram side is the project's own client:
 
@@ -351,7 +336,8 @@ cargo test -p tg-client --test live_test_dc -- --ignored
 | `tg-client` | High-level client: entities, messages, dialogs, formatting |
 | `tg-auth` | Login flows |
 | `tg-core` | Policies, formatting, validation, flood gate, settings files |
-| `tg-mcp` | MCP server: catalog, validation, transports |
+| `tg-gate` | Passcodes, attempt limits and the passcode page, for hosting |
+| `tg-mcp` | MCP server: catalog, validation, transports, app sign-in |
 | `tg-tools` | Tool handlers |
 | `telegram-mcp` | The server program |
 | `tg-login` | `telegram-mcp-login`: the setup page and the terminal login |
@@ -362,4 +348,5 @@ before sending a change.
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE), and [NOTICE](NOTICE) for third-party notices.
-telegram-mcp is an independent project and is not affiliated with Telegram.
+Based on [telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs) by Ixtiyor Xaitov.
+This is an independent project and is not affiliated with Telegram or Anthropic.

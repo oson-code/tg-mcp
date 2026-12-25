@@ -1,5 +1,23 @@
 # Changelog
 
+This project is based on [telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs).
+Versions up to 0.4.0 are releases of that project.
+
+## Unreleased
+
+Runs on a server, so AI apps can use it from everywhere.
+
+### Added
+
+- Sign-in with a passcode for AI apps that connect over HTTP (OAuth 2.1), with
+  `TELEGRAM_MCP_PUBLIC_URL` and `TELEGRAM_MCP_PASSCODE`. Works with Claude on the web and phone
+  and with Claude Code.
+- `telegram-mcp-login --serve` keeps the setup page running on a server, behind a passcode of its
+  own.
+- `TELEGRAM_MCP_RESTART_ON_CHANGE` loads new settings without anyone restarting the server.
+- A Docker image, a Compose file with automatic HTTPS, and a [hosting guide](docs/hosting.md).
+- A website at <https://tg-mcp.osoncode.uz/>.
+
 ## 0.4.0 - 2026-12-17
 
 More systems, a setup page that does more, and fixes found by a new set of tests that run every
