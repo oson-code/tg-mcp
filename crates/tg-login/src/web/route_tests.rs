@@ -161,6 +161,7 @@ impl Page {
             keychain: true,
             reading: tokio::sync::watch::Sender::new(settings::Reading::Idle),
             setup: tokio::sync::Mutex::default(),
+            connections: super::connections::Connections::default(),
             vars: Box::new(move |k| vars.get(k).cloned()),
             server,
             telegram: setup.telegram.clone(),
@@ -804,7 +805,7 @@ async fn account_and_chats_need_a_usable_session() {
             check("gone", StatusCode::BAD_GATEWAY).await,
             "The session could not be read from the system keychain: refused"
         );
-        assert!(page.app.setup.lock().await.chats.is_none());
+        assert_eq!(page.app.connections.count().await, 0);
     }
 }
 
@@ -1415,7 +1416,7 @@ async fn a_phone_login_saves_the_session() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(account, me_view("work"));
     assert_eq!(tg.sent("users.getUsers").len(), asked + 1);
-    assert!(page.app.setup.lock().await.chats.is_some());
+    assert_eq!(page.app.connections.count().await, 1);
 
     // A second login with the same name is refused now.
     let (status, _) = page
@@ -1883,7 +1884,7 @@ async fn a_session_telegram_no_longer_accepts_is_reported() {
             "The saved session is no longer valid. Log in again."
         );
     }
-    assert!(page.app.setup.lock().await.chats.is_none());
+    assert_eq!(page.app.connections.count().await, 0);
 
     let tg = MockTelegram::new();
     tg.fail("users.getUsers", 400, "USER_ID_INVALID");
@@ -1929,7 +1930,7 @@ async fn an_account_is_logged_out_on_telegram_first() {
             .0,
         StatusCode::OK
     );
-    assert!(page.app.setup.lock().await.chats.is_some());
+    assert_eq!(page.app.connections.count().await, 1);
     let (status, answer) = page
         .post("/api/accounts/remove", json!({ "label": "work" }))
         .await;
@@ -1937,7 +1938,7 @@ async fn an_account_is_logged_out_on_telegram_first() {
         (status, answer),
         (StatusCode::OK, json!({ "logged_out": true }))
     );
-    assert!(page.app.setup.lock().await.chats.is_none());
+    assert_eq!(page.app.connections.count().await, 0);
     assert_eq!(page.file(), "TELEGRAM_API_ID=5\n");
 
     // A session Telegram already ended is just removed.

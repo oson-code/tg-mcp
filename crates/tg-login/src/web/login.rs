@@ -133,6 +133,8 @@ pub(crate) async fn connect(
     let net = TcpNetwork::new(Connector::new(proxy), dc_env, false);
     let mut cfg = ClientConfig::new(creds.api_id);
     cfg.init = crate::init_params(creds.api_id, env);
+    // A saved session is in use by the server too, which needs the updates more than the page.
+    cfg.without_updates = session.is_some();
     #[cfg(test)]
     let (net, store, cfg) = scripted(app, (net, store, cfg)).await?;
     let (client, incoming) = Client::connect(cfg, net, store).await.map_err(|e| {
@@ -142,6 +144,8 @@ pub(crate) async fn connect(
             Failure::unavailable(format!("Telegram cannot be reached: {e}"))
         }
     })?;
+    // Files in other data centers are fetched with the authorization of this one.
+    client.set_authorized(session.is_some());
     Ok((Arc::new(client), incoming))
 }
 
@@ -160,6 +164,7 @@ async fn scripted(
     let (_, _, real) = parts;
     let mut cfg = tg_client::testkit::config();
     cfg.init = real.init;
+    cfg.without_updates = real.without_updates;
     Ok((
         TcpNetwork::mock(tg.clone()),
         tg_client::testkit::store().await,
@@ -482,8 +487,9 @@ async fn finish_inner(app: &App, id: u64) -> Result<Account, String> {
     )
     .await
     .map_err(|e| e.message)?;
-    // The page keeps using this client to list chats.
-    app.setup.lock().await.chats = Some((label.clone(), Arc::clone(&client)));
+    // The page keeps using this client.
+    client.set_authorized(true);
+    app.connections.put(&label, Arc::clone(&client)).await;
     Ok(account_of(label, &me))
 }
 

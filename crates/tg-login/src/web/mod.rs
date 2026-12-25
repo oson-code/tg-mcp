@@ -11,6 +11,7 @@
 mod chats;
 pub(crate) mod clients;
 pub(crate) mod config_file;
+mod connections;
 mod folders;
 mod hosted;
 mod login;
@@ -95,8 +96,6 @@ pub(crate) struct Setup {
     creds: Option<Credentials>,
     login: Option<login::Login>,
     next_login: u64,
-    /// A logged-in client for the chat picker, with its account label.
-    chats: Option<(String, Arc<TgClient>)>,
     /// The chat list of the picker, loaded as the user scrolls.
     pager: Option<Arc<chats::Pager>>,
 }
@@ -120,6 +119,8 @@ pub(crate) struct App {
     /// The first read of the saved keychain items (see [`settings::read_secrets`]).
     pub(crate) reading: tokio::sync::watch::Sender<settings::Reading>,
     pub(crate) setup: Mutex<Setup>,
+    /// The logged-in clients, one for each account in use.
+    pub(crate) connections: connections::Connections,
     /// Reads the process environment for client locations (`HOME`, `APPDATA`, `PATH`, ...).
     pub(crate) vars: Vars,
     /// The telegram-mcp binary clients are pointed at.
@@ -215,6 +216,7 @@ async fn serve(env: Env, mode: Mode) -> ExitCode {
         keychain,
         reading: tokio::sync::watch::Sender::new(settings::Reading::Idle),
         setup: Mutex::new(Setup::default()),
+        connections: connections::Connections::default(),
         vars: Box::new(|k| std::env::var_os(k)),
         server: server_binary(),
         #[cfg(test)]
@@ -298,16 +300,16 @@ async fn terminated() {
     std::future::pending::<()>().await;
 }
 
-/// Ends a login in progress and closes the connection of the chat picker.
+/// Ends a login in progress and closes the connections to Telegram.
 async fn release(app: &App) {
-    let mut setup = app.setup.lock().await;
-    if let Some(l) = setup.login.take() {
-        l.stop(true);
+    {
+        let mut setup = app.setup.lock().await;
+        if let Some(l) = setup.login.take() {
+            l.stop(true);
+        }
+        setup.pager = None;
     }
-    setup.pager = None;
-    if let Some((_, client)) = setup.chats.take() {
-        client.disconnect().await;
-    }
+    app.connections.close().await;
 }
 
 /// Opens `url` in the default browser.
@@ -818,17 +820,13 @@ struct RemoveIn {
 async fn remove_account(State(app): State<Arc<App>>, Json(input): Json<RemoveIn>) -> Reply {
     let label = text::canonical_label(&input.label);
     let var = text::env_var_name(&label);
-    let client = {
+    {
         let mut setup = app.setup.lock().await;
         if setup.pager.as_ref().is_some_and(|p| p.label == label) {
             setup.pager = None;
         }
-        if setup.chats.as_ref().is_some_and(|(l, _)| *l == label) {
-            setup.chats.take().map(|(_, c)| c)
-        } else {
-            None
-        }
-    };
+    }
+    let client = app.connections.take(&label).await;
     let logged_out = if input.local {
         Ok(false)
     } else {
@@ -909,11 +907,13 @@ fn drain(mut incoming: tokio::sync::mpsc::Receiver<tg_mtsender::Incoming>) {
 
 /// A logged-in client for `label`: the page's own, or one restored from the saved session.
 async fn chat_client(app: &Arc<App>, label: &str) -> Result<Arc<TgClient>, Failure> {
-    if let Some((l, c)) = app.setup.lock().await.chats.as_ref()
-        && l == label
-    {
-        return Ok(Arc::clone(c));
-    }
+    app.connections
+        .get(label, || Box::pin(restore(app, label)))
+        .await
+}
+
+/// Connects with the saved session of `label`.
+async fn restore(app: &Arc<App>, label: &str) -> Result<Arc<TgClient>, Failure> {
     let session = match settings::value(app, &text::env_var_name(label)).await {
         Ok(Some(s)) => zeroize::Zeroizing::new(s),
         Ok(None) => return Err(Failure::conflict("Log in first.")),
@@ -942,10 +942,6 @@ async fn chat_client(app: &Arc<App>, label: &str) -> Result<Arc<TgClient>, Failu
             ));
         }
         Err(e) => return Err(Failure::unavailable(crate::describe(&e, "users.getUsers"))),
-    }
-    let mut setup = app.setup.lock().await;
-    if let Some((_, old)) = setup.chats.replace((label.to_owned(), Arc::clone(&client))) {
-        tokio::spawn(async move { old.disconnect().await });
     }
     Ok(client)
 }
