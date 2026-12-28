@@ -106,7 +106,7 @@ nothing else does. `telegram-mcp --version` prints the installed version.
 The scripts download the latest release for your system, check it against the release's
 `SHA256SUMS`, and put both programs in `~/.local/bin` (`%LOCALAPPDATA%\Programs\telegram-mcp` on
 Windows, added to your `PATH`). Running them again updates in place. Set `TELEGRAM_MCP_INSTALL_DIR`
-to install elsewhere, or `TELEGRAM_MCP_VERSION=v0.6.0` to choose a version.
+to install elsewhere, or `TELEGRAM_MCP_VERSION=v0.7.0` to choose a version.
 
 The archives for macOS, Linux and Windows are also on the
 [releases page](https://github.com/oson-code/tg-mcp/releases/latest). On Linux, the `gnu` ones need

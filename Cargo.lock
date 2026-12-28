@@ -2329,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "telegram-mcp"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
@@ -2349,7 +2349,7 @@ dependencies = [
 
 [[package]]
 name = "telegram-mcp-login"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "base64",
@@ -2392,7 +2392,7 @@ dependencies = [
 
 [[package]]
 name = "tg-auth"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64",
  "getrandom 0.4.4",
@@ -2409,7 +2409,7 @@ dependencies = [
 
 [[package]]
 name = "tg-client"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.4",
@@ -2430,7 +2430,7 @@ dependencies = [
 
 [[package]]
 name = "tg-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "crc32fast",
  "foldhash",
@@ -2448,7 +2448,7 @@ dependencies = [
 
 [[package]]
 name = "tg-crypto"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aes 0.9.4",
  "base64",
@@ -2467,7 +2467,7 @@ dependencies = [
 
 [[package]]
 name = "tg-gate"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "getrandom 0.4.4",
@@ -2482,7 +2482,7 @@ dependencies = [
 
 [[package]]
 name = "tg-mcp"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "base64",
@@ -2509,7 +2509,7 @@ dependencies = [
 
 [[package]]
 name = "tg-mtproto"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "flate2",
  "hex",
@@ -2522,7 +2522,7 @@ dependencies = [
 
 [[package]]
 name = "tg-mtsender"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "getrandom 0.4.4",
  "tg-crypto",
@@ -2534,7 +2534,7 @@ dependencies = [
 
 [[package]]
 name = "tg-net"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64",
  "bytes",
@@ -2556,7 +2556,7 @@ dependencies = [
 
 [[package]]
 name = "tg-perms"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "tempfile",
  "tracing",
@@ -2564,7 +2564,7 @@ dependencies = [
 
 [[package]]
 name = "tg-session"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64",
  "chacha20poly1305",
@@ -2586,7 +2586,7 @@ dependencies = [
 
 [[package]]
 name = "tg-tools"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "fs4",
@@ -2618,7 +2618,7 @@ dependencies = [
 
 [[package]]
 name = "tg-updates"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "thiserror",
  "tl-api",
@@ -2671,7 +2671,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tl-api"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "hex",
  "serde_json",
@@ -2680,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "tl-gen"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "tl-parser",
@@ -2688,14 +2688,14 @@ dependencies = [
 
 [[package]]
 name = "tl-mtproto"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "tl-parser"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "tokio"

@@ -236,7 +236,7 @@ To give apps less, set `TELEGRAM_EXPOSED_TOOLS=read-only` in `.env`; the
 | To | Do |
 |---|---|
 | Update | `docker compose pull && docker compose up -d`. Coming from 0.6.0 or older, open the setup page right after it and set up your authenticator app |
-| Stay on one version | Set `TG_MCP_VERSION=0.6.0` in `.env`, then `docker compose up -d` |
+| Stay on one version | Set `TG_MCP_VERSION=0.7.0` in `.env`, then `docker compose up -d` |
 | Read the logs | `docker compose logs -f mcp web` |
 | Sign every app and browser out | Replace the authenticator (below), or change `TELEGRAM_MCP_PASSCODE` in `.env`, and `TELEGRAM_MCP_HTTP_TOKEN` if you use it, then `docker compose up -d` |
 | Replace a lost phone | Open the setup page, choose **Lost your phone?** and enter a backup code. Without one: `docker compose run --rm web telegram-mcp-login --authenticator` |
