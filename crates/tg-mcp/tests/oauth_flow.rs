@@ -1,9 +1,10 @@
-//! The passcode sign-in, driven through the router the way an app and a browser do.
+//! The sign-in with a passcode and an authenticator app, driven through the router the way an app and a browser do.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::Body;
@@ -12,6 +13,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
+use tg_gate::{Authenticator, BackupCodes, Door, Key};
 use tg_mcp::transport::http_router;
 use tg_mcp::{Catalog, HttpOptions, ServerOptions, Settings, TelegramMcpServer, ToolRegistry};
 use tokio_util::sync::CancellationToken;
@@ -50,11 +52,71 @@ impl Answer {
 
 struct Site {
     router: Router,
+    state: Arc<tempfile::TempDir>,
+}
+
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.unwrap().as_secs()
 }
 
 impl Site {
+    /// A server whose owner has an authenticator app.
     fn new(extra: &[(&str, &str)]) -> Self {
+        let state = Arc::new(tempfile::tempdir().unwrap());
+        let site = Self::in_folder(extra, state);
+        site.replace_authenticator();
+        site
+    }
+
+    fn replace_authenticator(&self) {
+        let codes = BackupCodes::random().unwrap();
+        self.authenticator()
+            .replace(&Key::random().unwrap(), &codes)
+            .unwrap();
+    }
+
+    /// Signs an app in; returns its client id and its tokens.
+    async fn app(&self) -> (String, String, String) {
+        let client = self.client().await;
+        let code = self.code(&client).await;
+        let tokens = self.exchange(&client, &code, VERIFIER).await.json();
+        let token = |name: &str| tokens[name].as_str().unwrap().to_owned();
+        (client, token("access_token"), token("refresh_token"))
+    }
+
+    /// The same server after a restart.
+    fn restarted(&self, extra: &[(&str, &str)]) -> Self {
+        Self::in_folder(extra, Arc::clone(&self.state))
+    }
+
+    fn state_dir(&self) -> std::path::PathBuf {
+        self.state.path().join("telegram-mcp")
+    }
+
+    fn authenticator(&self) -> Authenticator {
+        Authenticator::open(self.state_dir(), Door::Apps)
+    }
+
+    /// The code the owner types next. Each works once, so a second sign-in within 30 seconds
+    /// takes the one after it, which is accepted already.
+    fn next_code(&self) -> String {
+        let used = std::fs::read_to_string(self.state_dir().join("authenticator-apps.used"));
+        let key = self.authenticator().key().unwrap().unwrap();
+        // Those of another phone do not matter.
+        let print = hex(&key.fingerprint()[..8]);
+        let used: u64 = used
+            .ok()
+            .filter(|text| text.split(' ').nth(1) == Some(&print))
+            .map_or(0, |text| text.split(' ').next().unwrap().parse().unwrap());
+        key.code_at(now().max((used + 1) * 30))
+    }
+
+    fn in_folder(extra: &[(&str, &str)], state: Arc<tempfile::TempDir>) -> Self {
+        let folder = state.path().display().to_string();
         let mut env = HashMap::from([
+            ("XDG_STATE_HOME".to_owned(), folder.clone()),
+            ("LOCALAPPDATA".to_owned(), folder),
             ("MCP_TRANSPORT".to_owned(), "http".to_owned()),
             ("MCP_HOST".to_owned(), "0.0.0.0".to_owned()),
             ("TELEGRAM_MCP_PUBLIC_URL".to_owned(), ORIGIN.to_owned()),
@@ -74,7 +136,7 @@ impl Site {
         .unwrap();
         let options = HttpOptions::from_settings(&settings);
         let router = http_router(server, &options, &CancellationToken::new()).unwrap();
-        Self { router }
+        Self { router, state }
     }
 
     async fn send(&self, request: Request<Body>) -> Answer {
@@ -120,11 +182,12 @@ impl Site {
         answer.json()["client_id"].as_str().unwrap().to_owned()
     }
 
-    /// Types the passcode and returns the code the app receives.
+    /// Types the passcode and the code, and returns the code the app receives.
     async fn code(&self, client: &str) -> String {
         let challenge = challenge();
         let mut fields = asked(client, &challenge);
-        fields.push(("passcode", PASSCODE));
+        let typed = self.next_code();
+        fields.extend([("passcode", PASSCODE), ("code", &typed)]);
         let answer = self.form("/authorize", &fields, "192.0.2.1").await;
         assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.text);
         let (url, query) = answer.location();
@@ -172,6 +235,11 @@ impl Site {
         self.send(request.body(Body::from(body.to_string())).unwrap())
             .await
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let digits = |b: &u8| [b >> 4, b & 15].map(|d| char::from_digit(d.into(), 16).unwrap());
+    bytes.iter().flat_map(digits).collect()
 }
 
 fn encode(fields: &[(&str, &str)]) -> String {
@@ -286,9 +354,10 @@ async fn guesses_are_refused_and_limited() {
     let site = Site::new(&[]);
     let client = site.client().await;
     let challenge = challenge();
+    let code = site.next_code();
     let guess = |passcode: &'static str| {
         let mut fields = asked(&client, &challenge);
-        fields.push(("passcode", passcode));
+        fields.extend([("passcode", passcode), ("code", code.as_str())]);
         fields
     };
     for wrong in ["", "wrong", "correct horse batter", "Correct horse battery"] {
@@ -470,12 +539,12 @@ async fn sign_ins_outlive_a_restart() {
     let access = tokens["access_token"].as_str().unwrap();
     let refresh = tokens["refresh_token"].as_str().unwrap();
 
-    let site = Site::new(&kept);
+    let site = site.restarted(&kept);
     assert_eq!(site.mcp(Some(access)).await.status, StatusCode::OK);
     assert_eq!(site.refresh(&client, refresh).await.status, StatusCode::OK);
 
     let changed = [kept[0], ("TELEGRAM_MCP_PASSCODE", "another good passcode")];
-    let site = Site::new(&changed);
+    let site = site.restarted(&changed);
     assert_eq!(
         site.mcp(Some(access)).await.status,
         StatusCode::UNAUTHORIZED
@@ -484,4 +553,171 @@ async fn sign_ins_outlive_a_restart() {
         site.refresh(&client, refresh).await.error(),
         "invalid_grant"
     );
+}
+
+#[tokio::test]
+async fn a_stolen_passcode_connects_nothing() {
+    let site = Site::new(&[]);
+    let client = site.client().await;
+    let challenge = challenge();
+    let query = encode(&asked(&client, &challenge));
+    let page = site.get(&format!("/authorize?{query}")).await;
+    assert!(page.text.contains("name=\"passcode\"") && page.text.contains("name=\"code\""));
+
+    let good = site.next_code();
+    let mut answers = Vec::new();
+    for (passcode, code) in [
+        (PASSCODE, ""),
+        (PASSCODE, "12345"),
+        ("wrong", good.as_str()),
+    ] {
+        let mut fields = asked(&client, &challenge);
+        fields.extend([("passcode", passcode), ("code", code)]);
+        let answer = site.form("/authorize", &fields, "192.0.2.1").await;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+        assert!(answer.headers.get(header::LOCATION).is_none());
+        // Neither is sent back in the page.
+        assert!(!answer.text.contains(PASSCODE) && !answer.text.contains("value=\"12345\""));
+        answers.push(answer.text);
+    }
+    // The answer does not tell a thief that the passcode is right.
+    assert!(answers.iter().all(|a| *a == answers[0]));
+
+    // A code that was seen by somebody else works once, also after a restart.
+    let mut fields = asked(&client, &challenge);
+    fields.extend([("passcode", PASSCODE), ("code", good.as_str())]);
+    let answer = site.form("/authorize", &fields, "192.0.2.1").await;
+    assert_eq!(answer.status, StatusCode::SEE_OTHER);
+    for site in [&site, &site.restarted(&[])] {
+        let answer = site.form("/authorize", &fields, "192.0.2.1").await;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test]
+async fn no_app_connects_before_the_authenticator_is_set_up() {
+    let site = Site::in_folder(&[], Arc::new(tempfile::tempdir().unwrap()));
+    let client = site.client().await;
+    let challenge = challenge();
+    let mut fields = asked(&client, &challenge);
+    let path = format!("/authorize?{}", encode(&fields));
+    fields.extend([("passcode", PASSCODE), ("code", "000000")]);
+    for answer in [
+        site.get(&path).await,
+        site.form("/authorize", &fields, "192.0.2.1").await,
+    ] {
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+        assert!(answer.text.contains("Set up your authenticator app first"));
+        assert!(!answer.text.contains("<form"));
+    }
+    // It works as soon as the setup page has saved one, without a restart.
+    site.replace_authenticator();
+    site.code(&client).await;
+
+    // A key that cannot be read is not a missing one.
+    std::fs::write(site.state_dir().join("authenticator.key"), "").unwrap();
+    for answer in [
+        site.get(&path).await,
+        site.form("/authorize", &fields, "192.0.2.1").await,
+    ] {
+        assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!answer.text.contains("<form"));
+    }
+}
+
+#[tokio::test]
+async fn codes_cannot_be_guessed_with_a_stolen_passcode() {
+    let site = Site::new(&[]);
+    let client = site.client().await;
+    let challenge = challenge();
+    let with = |code: &String| {
+        let mut fields = asked(&client, &challenge);
+        fields.extend([("passcode", PASSCODE), ("code", code.as_str())]);
+        encode(&fields)
+    };
+    let send = async |site: &Site, code: String, from: String| {
+        let request = Request::post("/authorize")
+            .header("host", HOST)
+            .header("origin", ORIGIN)
+            .header("x-forwarded-for", from);
+        let request = request.body(Body::from(with(&code))).unwrap();
+        site.send(request).await
+    };
+    // From many addresses, so that the limit for one address does not matter.
+    let mut answers = Vec::new();
+    for i in 0..10 {
+        answers.push(send(&site, "12345".to_owned(), format!("198.51.100.{i}")).await);
+    }
+    // Now the right code is refused as well, with the same answer.
+    let right = site.next_code();
+    answers.push(send(&site, right, "192.0.2.1".to_owned()).await);
+    let again = site.restarted(&[]);
+    let right = again.next_code();
+    answers.push(send(&again, right, "192.0.2.1".to_owned()).await);
+    for answer in &answers {
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(answer.text, answers[0].text);
+    }
+    // A new passcode opens it again.
+    let changed = site.restarted(&[("TELEGRAM_MCP_PASSCODE", "another good passcode")]);
+    let mut fields = asked(&client, &challenge);
+    let right = changed.next_code();
+    fields.extend([("passcode", "another good passcode"), ("code", &right)]);
+    let answer = changed.form("/authorize", &fields, "192.0.2.1").await;
+    assert_eq!(answer.status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn a_lost_phone_signs_every_app_out() {
+    let site = Site::new(&[("TELEGRAM_MCP_HTTP_TOKEN", TOKEN)]);
+    let (client, access, refresh) = site.app().await;
+    assert_eq!(site.mcp(Some(&access)).await.status, StatusCode::OK);
+    // This one has typed everything, but not fetched its tokens yet.
+    let waiting = site.code(&client).await;
+
+    site.replace_authenticator();
+    let refused = site.mcp(Some(&access)).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    let late = site.exchange(&client, &waiting, VERIFIER).await;
+    assert_eq!(late.error(), "invalid_grant");
+    let renewed = site.refresh(&client, &refresh).await;
+    assert_eq!(renewed.error(), "invalid_grant");
+    // The app stays registered and signs in again with the new phone.
+    let code = site.code(&client).await;
+    let again = site.exchange(&client, &code, VERIFIER).await;
+    assert_eq!(again.status, StatusCode::OK);
+    // The token in the settings is no sign-in; only the owner can change it.
+    assert_eq!(site.mcp(Some(TOKEN)).await.status, StatusCode::OK);
+
+    // A used backup code does the same before the new phone is set up.
+    let (_, access, _) = site.app().await;
+    site.authenticator().end_sign_ins().unwrap();
+    let refused = site.mcp(Some(&access)).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_restored_copy_signs_every_app_out() {
+    let site = Site::new(&[]);
+    let (client, access, refresh) = site.app().await;
+    let same = site.restarted(&[]);
+    assert_eq!(same.mcp(Some(&access)).await.status, StatusCode::OK);
+
+    let copy = Arc::new(tempfile::tempdir().unwrap());
+    std::fs::create_dir(copy.path().join("telegram-mcp")).unwrap();
+    for entry in std::fs::read_dir(site.state_dir()).unwrap() {
+        let from = entry.unwrap();
+        let to = copy.path().join("telegram-mcp").join(from.file_name());
+        std::fs::copy(from.path(), to).unwrap();
+    }
+    let restored = Site::in_folder(&[], copy);
+    let refused = restored.mcp(Some(&access)).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    let renewed = restored.refresh(&client, &refresh).await;
+    assert_eq!(renewed.error(), "invalid_grant");
+    // The authenticator of the copy works, and the original server is not affected.
+    let code = restored.code(&client).await;
+    let again = restored.exchange(&client, &code, VERIFIER).await;
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(same.mcp(Some(&access)).await.status, StatusCode::OK);
 }

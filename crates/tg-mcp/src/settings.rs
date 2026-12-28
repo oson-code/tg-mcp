@@ -24,7 +24,7 @@
 //!   characters, otherwise startup fails (exit status 1). Without it the HTTP transport only
 //!   binds to a loopback address (`127.0.0.0/8`, `::1`, `localhost`).
 //! - `TELEGRAM_MCP_PASSCODE` with `TELEGRAM_MCP_PUBLIC_URL`: apps sign in on `/mcp` with a
-//!   passcode (see [`crate::oauth`]); read only for HTTP transports. The public address is also
+//!   passcode and an authenticator app (see [`crate::oauth`]); read only for HTTP transports. The public address is also
 //!   accepted as `Host` and `Origin`. `TELEGRAM_MCP_OAUTH_REDIRECTS`, `TELEGRAM_MCP_OAUTH_FILE`,
 //!   `TELEGRAM_MCP_SIGN_IN_DAYS` and `TELEGRAM_MCP_TRUST_PROXY` adjust it.
 //! - `TELEGRAM_LOG_FORMAT=json|pretty` selects the log format (the level
@@ -34,6 +34,7 @@
 //! collected here; resolving and creating them is the file tools' job.
 
 use std::net::IpAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use tg_gate::{PASSCODE_VAR, PUBLIC_URL_VAR, Passcode, PublicUrl, TRUST_PROXY_VAR};
@@ -360,16 +361,20 @@ fn oauth_settings(
                 format!("Invalid {SIGN_IN_DAYS_VAR} '{raw}'. Expected 1 to {MAX_SIGN_IN_DAYS}.")
             })?,
     };
-    let file = set(OAUTH_FILE_VAR).map_or_else(
-        || tg_core::userdirs::state_dir(env).map(|d| d.join("oauth.json")),
-        |path| Some(path.into()),
-    );
+    let state_dir = tg_core::userdirs::state_dir(env).ok_or_else(|| {
+        format!(
+            "{PASSCODE_VAR} needs a folder to keep the authenticator in. Set HOME or \
+             XDG_STATE_HOME."
+        )
+    })?;
+    let file = set(OAUTH_FILE_VAR).map_or_else(|| state_dir.join("oauth.json"), PathBuf::from);
     Ok(Some(OauthSettings {
         public_url,
         passcode,
         redirects: RedirectRules::new(REDIRECTS_VAR, set(REDIRECTS_VAR).as_deref())?,
         trust_proxy: tg_gate::is_on(env(TRUST_PROXY_VAR).as_deref()),
-        file,
+        file: Some(file),
+        state_dir,
         idle: Duration::from_hours(24 * days),
     }))
 }
@@ -742,11 +747,11 @@ mod tests {
         let url = ("TELEGRAM_MCP_PUBLIC_URL", "https://tg.example.com/");
         let code = ("TELEGRAM_MCP_PASSCODE", "correct horse battery");
         // The passcode is authentication enough for a public address.
-        let s = settings(
-            &http,
-            &[url, code, ("XDG_STATE_HOME", "/s"), ("LOCALAPPDATA", "/s")],
-        )
-        .unwrap();
+        let folder = [("XDG_STATE_HOME", "/s"), ("LOCALAPPDATA", "/s")];
+        let settings = |args: &[&str], env: &[(&str, &str)]| {
+            settings(args, &[folder.as_slice(), env].concat())
+        };
+        let s = settings(&http, &[url, code]).unwrap();
         assert!(s.is_authenticated());
         assert!(s.allowed_hosts.contains(&"tg.example.com".to_owned()));
         assert!(
@@ -770,6 +775,8 @@ mod tests {
             assert!(err.to_string().contains(what), "{err}");
         };
         refused(&[code], "TELEGRAM_MCP_PUBLIC_URL");
+        let nowhere = [url, code, ("XDG_STATE_HOME", ""), ("LOCALAPPDATA", "")];
+        refused(&nowhere, "needs a folder");
         refused(&[url], "Refusing to serve");
         refused(&[url, ("TELEGRAM_MCP_PASSCODE", "1234")], "at least 12");
         refused(

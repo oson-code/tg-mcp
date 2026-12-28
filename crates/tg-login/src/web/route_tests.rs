@@ -17,10 +17,12 @@ use serde_json::{Value, json};
 use tg_client::testkit::{MockTelegram, Reply};
 use tg_core::envfile;
 use tg_core::secrets::{self, Op, Outcome, SecretStore};
+use tg_gate::{Authenticator, BackupCodes, Door, Key};
 use tokio::sync::Notify;
 use tower::ServiceExt as _;
 
 use super::{App, hosted::Hosted, routes, settings};
+use crate::authenticator::now;
 
 mod messenger;
 
@@ -77,21 +79,46 @@ struct Setup<'a> {
     no_server: bool,
     /// The Telegram the page reaches; unreachable without one.
     telegram: Option<MockTelegram>,
-    /// The page runs on a server, behind this passcode.
-    hosted: Option<fn() -> Hosted>,
+    /// The page runs on a server, behind this passcode, and keeps its state in this folder.
+    hosted: Option<fn(&Path) -> Hosted>,
 }
 
 const SITE: &str = "tg.example.com";
 const WEB_PASSCODE: &str = "correct horse battery";
 
-fn hosted() -> Hosted {
+/// A server whose authenticator app is not set up yet.
+fn fresh(state: &Path) -> Hosted {
     Hosted::from_env(|k| match k {
+        "XDG_STATE_HOME" | "LOCALAPPDATA" => Some(state.display().to_string()),
         "TELEGRAM_MCP_PUBLIC_URL" => Some(format!("https://{SITE}")),
         "TELEGRAM_MCP_WEB_PASSCODE" => Some(WEB_PASSCODE.to_owned()),
         "TELEGRAM_MCP_TRUST_PROXY" => Some("1".to_owned()),
         _ => None,
     })
     .unwrap()
+}
+
+/// The folder the authenticator is kept in.
+fn state_dir(root: &Path) -> PathBuf {
+    root.join("state").join("telegram-mcp")
+}
+
+/// A server whose owner has an authenticator app.
+fn hosted(state: &Path) -> Hosted {
+    Authenticator::open(state.join("telegram-mcp"), Door::Page)
+        .replace(&Key::random().unwrap(), &BackupCodes::random().unwrap())
+        .unwrap();
+    fresh(state)
+}
+
+/// The code the owner types next. Each works once, so a second sign-in within 30 seconds takes the
+/// one after it, which is accepted already.
+fn next_code(page: &Page) -> String {
+    let dir = state_dir(page.dir.path());
+    let used = std::fs::read_to_string(dir.join("authenticator-page.used"));
+    let used: u64 = used.map_or(0, |t| t.split(' ').next().unwrap().parse().unwrap());
+    let key = Authenticator::open(dir, Door::Page).key().unwrap().unwrap();
+    key.code_at(now().max((used + 1) * 30))
 }
 
 /// A page on a temporary directory: `home/` is `HOME`, `bin/` is `PATH`, `settings/.env` is
@@ -156,7 +183,7 @@ impl Page {
         let app = Arc::new(App {
             token: TOKEN.to_owned(),
             port: PORT,
-            hosted: setup.hosted.map(|make| make()),
+            hosted: setup.hosted.map(|make| make(&root.join("state"))),
             env,
             settings,
             secrets: Arc::clone(&keychain) as Arc<dyn SecretStore>,
@@ -2008,21 +2035,34 @@ fn from_browser(method: &Method, path: &str, cookie: Option<&str>) -> axum::http
     req
 }
 
-fn unlock(passcode: &str) -> Request<Body> {
+fn unlock(passcode: &str, code: &str) -> Request<Body> {
+    typed("/unlock", passcode, code)
+}
+
+/// The form at `path`, filled in.
+fn typed(path: &str, passcode: &str, code: &str) -> Request<Body> {
     let form = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("passcode", passcode)
+        .append_pair("code", code)
         .finish();
-    from_browser(&Method::POST, "/unlock", None)
+    from_browser(&Method::POST, path, None)
         .body(Body::from(form))
         .unwrap()
 }
 
-/// Types the passcode; returns the cookie the browser keeps.
-async fn open_page(app: &Arc<App>) -> String {
-    let res = routes(Arc::clone(app))
-        .oneshot(unlock(WEB_PASSCODE))
-        .await
-        .unwrap();
+/// Types the passcode and the code; returns the cookie the browser keeps.
+async fn open_page(page: &Page) -> String {
+    let code = next_code(page);
+    sign_in(page, &code).await
+}
+
+async fn sign_in(page: &Page, code: &str) -> String {
+    accepted(page, unlock(WEB_PASSCODE, code)).await
+}
+
+/// Sends a form that is right; returns the cookie the browser keeps.
+async fn accepted(page: &Page, form: Request<Body>) -> String {
+    let res = routes(Arc::clone(&page.app)).oneshot(form).await.unwrap();
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     assert_eq!(res.headers()[header::LOCATION], "/");
     let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
@@ -2080,7 +2120,7 @@ async fn nothing_of_the_hosted_page_opens_without_the_passcode() {
 #[tokio::test]
 async fn the_passcode_opens_the_hosted_page() {
     let page = hosted_page();
-    let cookie = open_page(&page.app).await;
+    let cookie = open_page(&page).await;
     let state = |cookie: String| {
         from_browser(&Method::GET, "/api/state", Some(&cookie))
             .header("x-setup-token", "")
@@ -2111,7 +2151,7 @@ async fn the_passcode_opens_the_hosted_page() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Another browser has its own session, and signing out ends only this one.
-    let other = open_page(&page.app).await;
+    let other = open_page(&page).await;
     assert_ne!(cookie, other);
     let req = from_browser(&Method::POST, "/api/finish", Some(&cookie))
         .header("x-setup-token", "")
@@ -2130,7 +2170,7 @@ async fn the_passcode_opens_the_hosted_page() {
 #[tokio::test]
 async fn the_hosted_page_refuses_other_sites_and_guesses() {
     let page = hosted_page();
-    let cookie = open_page(&page.app).await;
+    let cookie = open_page(&page).await;
     let with = |host: &str, origin: Option<&str>| {
         let mut req = Request::builder()
             .method(Method::POST)
@@ -2165,10 +2205,10 @@ async fn the_hosted_page_refuses_other_sites_and_guesses() {
     }
 
     for _ in 0..5 {
-        let (status, _) = send(&page.app, unlock("wrong passcode")).await;
+        let (status, _) = send(&page.app, unlock("wrong passcode", &next_code(&page))).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
-    let (status, _) = send(&page.app, unlock(WEB_PASSCODE)).await;
+    let (status, _) = send(&page.app, unlock(WEB_PASSCODE, &next_code(&page))).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     // Who is signed in already is not affected.
     let (status, _) = send(&page.app, with(SITE, Some(&own))).await;
@@ -2178,7 +2218,7 @@ async fn the_hosted_page_refuses_other_sites_and_guesses() {
 #[tokio::test]
 async fn hosted_apps_cannot_be_given_the_session() {
     let page = hosted_page();
-    let cookie = open_page(&page.app).await;
+    let cookie = open_page(&page).await;
     let before = page.file();
     let settings = page.app.settings.clone().unwrap();
     let folder = settings.parent().unwrap();
@@ -2189,7 +2229,8 @@ async fn hosted_apps_cannot_be_given_the_session() {
             .body(Body::from(json!({ "folders": [folder] }).to_string()))
             .unwrap()
     };
-    for private in [folder, folder.parent().unwrap()] {
+    let state = state_dir(page.dir.path());
+    for private in [folder, folder.parent().unwrap(), &state] {
         let (status, answer) = send(&page.app, ask(private)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let error = answer["error"].as_str().unwrap();
@@ -2204,7 +2245,7 @@ async fn hosted_apps_cannot_be_given_the_session() {
 #[tokio::test]
 async fn a_server_shares_its_downloads_until_folders_are_chosen() {
     let page = hosted_page();
-    let cookie = open_page(&page.app).await;
+    let cookie = open_page(&page).await;
     let get = || {
         from_browser(&Method::GET, "/api/state", Some(&cookie))
             .header("x-setup-token", "")
@@ -2233,4 +2274,245 @@ async fn a_server_shares_its_downloads_until_folders_are_chosen() {
     // And it can be added again.
     let (_, answer) = send(&page.app, save(shown.clone())).await;
     assert_eq!(answer["folders"], shown);
+}
+
+/// What a browser with `cookie` sees at `/`.
+async fn front(page: &Page, cookie: Option<&str>) -> (StatusCode, String) {
+    let req = from_browser(&Method::GET, "/", cookie);
+    let res = routes(Arc::clone(&page.app))
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await;
+    (status, String::from_utf8(bytes.unwrap().to_vec()).unwrap())
+}
+
+async fn state_of(page: &Page, cookie: &str) -> StatusCode {
+    let req = from_browser(&Method::GET, "/api/state", Some(cookie)).header("x-setup-token", "");
+    send(&page.app, req.body(Body::empty()).unwrap()).await.0
+}
+
+fn first_code(cookie: &str, code: &str) -> Request<Body> {
+    from_browser(&Method::POST, "/authenticator", Some(cookie))
+        .body(Body::from(format!("code={code}")))
+        .unwrap()
+}
+
+/// The key on the page that sets up the authenticator app.
+fn shown_key(html: &str) -> Key {
+    let (_, rest) = html.split_once("<p class=\"key\">").unwrap();
+    let text = rest.split('<').next().unwrap().replace(' ', "");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("authenticator.key"), text).unwrap();
+    let kept = Authenticator::open(dir.path().to_owned(), Door::Page);
+    kept.key().unwrap().unwrap()
+}
+
+/// The backup codes on the page that shows them.
+async fn shown_codes(page: &Page, cookie: &str) -> Vec<String> {
+    let (status, html) = front(page, Some(cookie)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!html.contains("<script"));
+    let codes: Vec<String> = html
+        .split("<li>")
+        .skip(1)
+        .map(|rest| rest.split('<').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(codes.len(), 5, "{html}");
+    codes
+}
+
+#[tokio::test]
+async fn a_backup_code_lets_the_owner_in_without_the_phone() {
+    let page = Page::with(&Setup {
+        hosted: Some(fresh),
+        ..Setup::default()
+    });
+    let mine = sign_in(&page, "").await;
+    let old = shown_key(&front(&page, Some(&mine)).await.1);
+    send(&page.app, first_code(&mine, &old.code_at(now()))).await;
+    let codes = shown_codes(&page, &mine).await;
+    send(&page.app, first_code(&mine, "")).await;
+    assert_eq!(state_of(&page, &mine).await, StatusCode::OK);
+
+    let (_, html) = front(&page, None).await;
+    assert!(html.contains("href=\"/backup\""));
+    let req = from_browser(&Method::GET, "/backup", None);
+    let res = routes(Arc::clone(&page.app))
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await;
+    let html = String::from_utf8(bytes.unwrap().to_vec()).unwrap();
+    assert!(html.contains("action=\"/backup\"") && html.contains("Backup code"));
+
+    // Neither part is enough, a code of the app is no backup code, and the other way round.
+    let app = old.code_at(now() + 30);
+    for form in [
+        typed("/backup", WEB_PASSCODE, ""),
+        typed("/backup", WEB_PASSCODE, &app),
+        typed("/backup", "wrong passcode", &codes[0]),
+        unlock(WEB_PASSCODE, &codes[0]),
+    ] {
+        let (status, _) = send(&page.app, form).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(state_of(&page, &mine).await, StatusCode::OK);
+
+    // A right one ends every sign-in, and opens nothing but the page for a new authenticator.
+    let lower = codes[0].to_lowercase();
+    let cookie = accepted(&page, typed("/backup", WEB_PASSCODE, &lower)).await;
+    assert_eq!(state_of(&page, &mine).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::UNAUTHORIZED);
+    let (status, _) = send(&page.app, typed("/backup", WEB_PASSCODE, &lower)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "each works once");
+    // Until that is done the old phone still works; whoever has it is out afterwards.
+    let thief = sign_in(&page, &app).await;
+    assert_eq!(state_of(&page, &thief).await, StatusCode::OK);
+    let new = shown_key(&front(&page, Some(&cookie)).await.1);
+    assert_ne!(new.fingerprint(), old.fingerprint());
+    let (status, _) = send(&page.app, first_code(&cookie, &new.code_at(now()))).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(state_of(&page, &thief).await, StatusCode::UNAUTHORIZED);
+    let fresh_codes = shown_codes(&page, &cookie).await;
+    assert!(codes.iter().all(|code| !fresh_codes.contains(code)));
+    send(&page.app, first_code(&cookie, "")).await;
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::OK);
+    let kept = Authenticator::open(state_dir(page.dir.path()), Door::Page);
+    let kept = kept.key().unwrap().unwrap();
+    assert_eq!(kept.fingerprint(), new.fingerprint());
+}
+
+#[test]
+fn a_restored_state_folder_is_noticed_at_the_start() {
+    let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let server = hosted(first.path());
+    server.start().unwrap();
+    let seal = |root: &Path| {
+        let kept = Authenticator::open(root.join("telegram-mcp"), Door::Page);
+        kept.seal().unwrap()
+    };
+    let before = seal(first.path());
+    server.start().unwrap();
+    assert_eq!(seal(first.path()), before, "a restart ends nothing");
+    std::fs::create_dir(second.path().join("telegram-mcp")).unwrap();
+    for entry in std::fs::read_dir(first.path().join("telegram-mcp")).unwrap() {
+        let from = entry.unwrap();
+        let to = second.path().join("telegram-mcp").join(from.file_name());
+        std::fs::copy(from.path(), to).unwrap();
+    }
+    assert_eq!(seal(second.path()), before);
+    fresh(second.path()).start().unwrap();
+    assert_ne!(seal(second.path()), before);
+}
+
+#[tokio::test]
+async fn the_passcode_or_the_code_alone_opens_nothing() {
+    let page = hosted_page();
+    let (_, html) = front(&page, None).await;
+    assert!(html.contains("name=\"passcode\"") && html.contains("name=\"code\""));
+    let good = next_code(&page);
+    let mut answers = Vec::new();
+    for (passcode, code) in [
+        (WEB_PASSCODE, ""),
+        (WEB_PASSCODE, "12345"),
+        ("wrong passcode", good.as_str()),
+    ] {
+        let res = routes(Arc::clone(&page.app))
+            .oneshot(unlock(passcode, code))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        assert!(res.headers().get(header::SET_COOKIE).is_none());
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await;
+        answers.push(bytes.unwrap());
+    }
+    // The answer does not tell a thief that the passcode is right.
+    assert!(answers.iter().all(|a| *a == answers[0]));
+    // A code that was used does not open another browser.
+    let cookie = sign_in(&page, &good).await;
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::OK);
+    let (status, _) = send(&page.app, unlock(WEB_PASSCODE, &good)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_first_sign_in_sets_up_the_authenticator() {
+    let page = Page::with(&Setup {
+        hosted: Some(fresh),
+        ..Setup::default()
+    });
+    let (_, html) = front(&page, None).await;
+    assert!(!html.contains("name=\"code\""), "{html}");
+    let (status, _) = send(&page.app, unlock("wrong passcode", "")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // The passcode opens the page with the QR code, and nothing else.
+    let cookie = sign_in(&page, "").await;
+    let rival = sign_in(&page, "").await;
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::UNAUTHORIZED);
+    let (_, html) = front(&page, Some(&cookie)).await;
+    assert!(html.contains("<svg class=\"qr\"") && html.contains("otpauth://totp/tg-mcp:"));
+    assert!(!html.contains("<script"));
+    let key = shown_key(&html);
+    assert_ne!(
+        shown_key(&front(&page, Some(&rival)).await.1).fingerprint(),
+        key.fingerprint()
+    );
+    // It stays the same when the page is loaded again, and a wrong code changes nothing.
+    let (status, _) = send(&page.app, first_code(&cookie, "12345")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (_, html) = front(&page, Some(&cookie)).await;
+    assert_eq!(shown_key(&html).fingerprint(), key.fingerprint());
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::UNAUTHORIZED);
+
+    let (status, _) = send(&page.app, first_code(&cookie, &key.code_at(now()))).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    // The backup codes come first, also when the page is loaded again.
+    let codes = shown_codes(&page, &cookie).await;
+    assert_eq!(codes, shown_codes(&page, &cookie).await);
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::UNAUTHORIZED);
+    let (status, _) = send(&page.app, first_code(&cookie, "")).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::OK);
+
+    // Somebody else who has the passcode comes too late, and is told so.
+    let theirs = shown_key(&front(&page, Some(&rival)).await.1);
+    let late = first_code(&rival, &theirs.code_at(now() + 30));
+    assert_eq!(send(&page.app, late).await.0, StatusCode::CONFLICT);
+    assert_eq!(state_of(&page, &rival).await, StatusCode::UNAUTHORIZED);
+    let kept = Authenticator::open(state_dir(page.dir.path()), Door::Page);
+    let kept = kept.key().unwrap().unwrap();
+    assert_eq!(kept.fingerprint(), key.fingerprint());
+    let (_, html) = front(&page, None).await;
+    assert!(html.contains("name=\"code\""));
+}
+
+#[tokio::test]
+async fn replacing_the_authenticator_closes_open_pages() {
+    let page = hosted_page();
+    let cookie = open_page(&page).await;
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::OK);
+    let kept = Authenticator::open(state_dir(page.dir.path()), Door::Page);
+    let codes = BackupCodes::random().unwrap();
+    kept.replace(&Key::random().unwrap(), &codes).unwrap();
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn nobody_gets_in_while_the_authenticator_cannot_be_read() {
+    let page = hosted_page();
+    let cookie = open_page(&page).await;
+    let code = next_code(&page);
+    let file = state_dir(page.dir.path()).join("authenticator.key");
+    std::fs::write(&file, "damaged").unwrap();
+    assert_eq!(state_of(&page, &cookie).await, StatusCode::UNAUTHORIZED);
+    let (status, _) = front(&page, Some(&cookie)).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    for typed in ["", code.as_str()] {
+        let (status, _) = send(&page.app, unlock(WEB_PASSCODE, typed)).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "damaged");
 }

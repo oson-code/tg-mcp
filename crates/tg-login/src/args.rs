@@ -1,5 +1,5 @@
 //! Command-line flags: `--web`, `--serve`, `--host`, `--port`, `--qr`, `--phone`, `--no-open`,
-//! `--uninstall`, `--yes` and `-h`/`--help`.
+//! `--authenticator`, `--uninstall`, `--yes` and `-h`/`--help`.
 
 use std::net::IpAddr;
 
@@ -34,6 +34,8 @@ pub(crate) enum Command {
         /// `--port`: port to listen on.
         port: u16,
     },
+    /// `--authenticator`: set up the authenticator app from the terminal.
+    Authenticator,
     /// `--uninstall`: remove what telegram-mcp set up; `yes` skips the question.
     Uninstall {
         /// `--yes`: do not ask before removing.
@@ -51,8 +53,8 @@ const SERVE_PORT: u16 = 8766;
 
 fn usage_line() -> String {
     format!(
-        "usage: {PROG} [-h] [--web [--no-open] | --serve [--host HOST] [--port PORT] | --qr | \
-         --phone | --uninstall [--yes]]"
+        "usage: {PROG} [-h] [--web [--no-open] | --serve [--host HOST] [--port PORT] | \
+         --authenticator | --qr | --phone | --uninstall [--yes]]"
     )
 }
 
@@ -67,9 +69,13 @@ pub(crate) fn help_text() -> String {
          assistant may use and connect your MCP clients.\n  \
          --no-open   With --web, print the page address instead of opening it.\n  \
          --serve     Serve the setup page on a server: it keeps running, and opens with the\n              \
-         passcode in TELEGRAM_MCP_WEB_PASSCODE. See docs/hosting.md.\n  \
+         passcode in TELEGRAM_MCP_WEB_PASSCODE and a code from your\n              \
+         authenticator app. See docs/hosting.md.\n  \
          --host      With --serve, the address to listen on (127.0.0.1).\n  \
          --port      With --serve, the port to listen on (8766).\n  \
+         --authenticator\n              \
+         On a server, set up the authenticator app that signing in needs, or\n              \
+         replace it when the phone is lost.\n  \
          --qr        Use Telegram QR login without prompting for a login method.\n  \
          --phone     Use phone number + verification code login without prompting\n              \
          for a login method.\n  \
@@ -94,7 +100,7 @@ where
     let mut method = Method::Ask;
     let (mut web, mut no_open) = (false, false);
     let (mut uninstall, mut yes) = (false, false);
-    let mut serve = false;
+    let (mut serve, mut authenticator) = (false, false);
     let (mut host, mut port) = (None, None);
     let mut unknown: Vec<String> = Vec::new();
     let mut args = args.into_iter();
@@ -108,6 +114,10 @@ where
             }
             "--serve" => {
                 serve = true;
+                continue;
+            }
+            "--authenticator" => {
+                authenticator = true;
                 continue;
             }
             "--host" => {
@@ -162,6 +172,13 @@ where
     }
     if !unknown.is_empty() {
         return usage_error(&format!("unrecognized arguments: {}", unknown.join(" ")));
+    }
+    if authenticator {
+        let others = web || serve || no_open || uninstall || yes || method != Method::Ask;
+        if others || host.is_some() || port.is_some() {
+            return usage_error("argument --authenticator: not allowed with other arguments");
+        }
+        return Command::Authenticator;
     }
     if serve {
         if web || no_open || uninstall || yes || method != Method::Ask {
@@ -230,6 +247,17 @@ mod tests {
     }
 
     #[test]
+    fn authenticator() {
+        assert_eq!(parse(["--authenticator"]), Command::Authenticator);
+        for other in ["--serve", "--web", "--qr", "--yes", "--uninstall"] {
+            assert!(matches!(
+                parse(["--authenticator", other]),
+                Command::Usage(_)
+            ));
+        }
+    }
+
+    #[test]
     fn serve() {
         let local = Command::Serve {
             host: SERVE_HOST,
@@ -260,7 +288,7 @@ mod tests {
         };
         assert!(
             text.starts_with(
-                "usage: telegram-mcp-login [-h] [--web [--no-open] | --serve [--host HOST] [--port PORT] | --qr | --phone | --uninstall [--yes]]\n"
+                "usage: telegram-mcp-login [-h] [--web [--no-open] | --serve [--host HOST] [--port PORT] | --authenticator | --qr | --phone | --uninstall [--yes]]\n"
             )
         );
         assert!(text.contains("--qr        Use Telegram QR login"));
@@ -272,7 +300,7 @@ mod tests {
         assert_eq!(
             parse(["--qr", "--phone"]),
             Command::Usage(
-                "usage: telegram-mcp-login [-h] [--web [--no-open] | --serve [--host HOST] [--port PORT] | --qr | --phone | --uninstall [--yes]]\n\
+                "usage: telegram-mcp-login [-h] [--web [--no-open] | --serve [--host HOST] [--port PORT] | --authenticator | --qr | --phone | --uninstall [--yes]]\n\
                  telegram-mcp-login: error: argument --phone: not allowed with argument --qr\n"
                     .into()
             )
@@ -280,7 +308,7 @@ mod tests {
         assert_eq!(
             parse(["--phone", "x", "--y"]),
             Command::Usage(
-                "usage: telegram-mcp-login [-h] [--web [--no-open] | --serve [--host HOST] [--port PORT] | --qr | --phone | --uninstall [--yes]]\n\
+                "usage: telegram-mcp-login [-h] [--web [--no-open] | --serve [--host HOST] [--port PORT] | --authenticator | --qr | --phone | --uninstall [--yes]]\n\
                  telegram-mcp-login: error: unrecognized arguments: x --y\n"
                     .into()
             )

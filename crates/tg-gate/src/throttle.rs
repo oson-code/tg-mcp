@@ -27,9 +27,37 @@ const MAX_KNOWN: usize = 100;
 struct Window {
     started: Instant,
     count: u32,
+    /// Somebody was held back in this window already.
+    told: bool,
+}
+
+/// An attempt that is not checked, because there were too many wrong ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Held {
+    /// How long to wait.
+    pub wait: Duration,
+    /// The first one in this window. Only this one is worth a line in the log: strangers could
+    /// push everything else out of it otherwise.
+    pub first: bool,
 }
 
 impl Window {
+    fn new(now: Instant) -> Self {
+        Self {
+            started: now,
+            count: 0,
+            told: false,
+        }
+    }
+
+    /// Turns an attempt away.
+    fn hold(&mut self, now: Instant, span: Duration) -> Held {
+        Held {
+            wait: self.left(now, span).unwrap_or_default(),
+            first: !std::mem::replace(&mut self.told, true),
+        }
+    }
+
     /// Time until the window ends; `None` when it is over.
     fn left(&self, now: Instant, span: Duration) -> Option<Duration> {
         span.checked_sub(now.saturating_duration_since(self.started))
@@ -66,21 +94,19 @@ impl Throttle {
     /// Counts an attempt by `client`.
     ///
     /// # Errors
-    /// How long to wait, when there were too many wrong ones. The passcode must not be checked
-    /// then.
-    pub fn attempt(&self, client: IpAddr, now: Instant) -> Result<(), Duration> {
+    /// There were too many wrong ones. The passcode must not be checked then.
+    pub fn attempt(&self, client: IpAddr, now: Instant) -> Result<(), Held> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let client = bucket(client);
 
         let mut total = state
             .total
             .filter(|w| w.left(now, TOTAL_SPAN).is_some())
-            .unwrap_or(Window {
-                started: now,
-                count: 0,
-            });
+            .unwrap_or_else(|| Window::new(now));
         if total.count >= IN_TOTAL && !state.known.contains(&client) {
-            return Err(total.left(now, TOTAL_SPAN).unwrap_or_default());
+            let held = total.hold(now, TOTAL_SPAN);
+            state.total = Some(total);
+            return Err(held);
         }
 
         let mut own = state
@@ -88,12 +114,11 @@ impl Throttle {
             .get(&client)
             .copied()
             .filter(|w| w.left(now, CLIENT_SPAN).is_some())
-            .unwrap_or(Window {
-                started: now,
-                count: 0,
-            });
+            .unwrap_or_else(|| Window::new(now));
         if own.count >= PER_CLIENT {
-            return Err(own.left(now, CLIENT_SPAN).unwrap_or_default());
+            let held = own.hold(now, CLIENT_SPAN);
+            state.clients.insert(client, own);
+            return Err(held);
         }
 
         total.count = total.count.saturating_add(1);
@@ -141,7 +166,15 @@ mod tests {
             assert_eq!(t.attempt(ip("192.0.2.1"), start), Ok(()));
         }
         let wait = t.attempt(ip("192.0.2.1"), start + Duration::from_mins(5));
-        assert_eq!(wait, Err(Duration::from_mins(10)));
+        let held = |first| {
+            Err(Held {
+                wait: Duration::from_mins(10),
+                first,
+            })
+        };
+        assert_eq!(wait, held(true));
+        let again = t.attempt(ip("192.0.2.1"), start + Duration::from_mins(5));
+        assert_eq!(again, held(false));
         // The same client written as an IPv4-mapped address; other clients are not held back.
         assert!(t.attempt(ip("::ffff:192.0.2.1"), start).is_err());
         assert_eq!(t.attempt(ip("192.0.2.2"), start), Ok(()));
@@ -179,7 +212,13 @@ mod tests {
         for i in 0..IN_TOTAL {
             assert_eq!(t.attempt(client(i), now), Ok(()), "{i}");
         }
-        assert_eq!(t.attempt(client(IN_TOTAL), now), Err(TOTAL_SPAN));
+        for first in [true, false] {
+            let held = Held {
+                wait: TOTAL_SPAN,
+                first,
+            };
+            assert_eq!(t.attempt(client(IN_TOTAL), now), Err(held));
+        }
         assert_eq!(t.attempt(client(IN_TOTAL), now + TOTAL_SPAN), Ok(()));
     }
 

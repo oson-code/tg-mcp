@@ -69,3 +69,11 @@ Guesses made while building this project that still need a real answer. Each ID 
 - **Raised:** 2026-12-25
 
 ## Resolved
+
+### A-007 — a lost phone is replaced from the server's terminal, without backup codes
+- **Where:** `crates/tg-login/src/authenticator.rs` (`set_up`)
+- **Assumed:** whoever runs the server can open a terminal there, so no backup codes are given out.
+- **Question:** Do you also want one-time backup codes for getting in without your phone?
+- **Answer:** yes, per the project owner. A used backup code, a replaced phone and a restored backup
+  also sign every app and browser out; the server stays logged in to Telegram.
+- **Resolved:** 2026-12-28 — `crates/tg-gate/src/backup.rs` and `sign_ins.rs` added.

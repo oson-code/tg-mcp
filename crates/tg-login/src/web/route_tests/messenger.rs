@@ -137,7 +137,7 @@ async fn served(tg: &MockTelegram) -> (Page, String) {
         hosted: Some(hosted),
         ..Setup::default()
     });
-    let cookie = open_page(&page.app).await;
+    let cookie = open_page(&page).await;
     (page, cookie)
 }
 

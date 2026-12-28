@@ -186,7 +186,11 @@ pub fn write_private(path: &Path, contents: &str) -> io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-fn create_private_dir(dir: &Path) -> io::Result<()> {
+/// Makes `dir` and the folders above it, for the owner only.
+///
+/// # Errors
+/// The folder cannot be made.
+pub fn create_private_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     let builder = {
         use std::os::unix::fs::DirBuilderExt as _;

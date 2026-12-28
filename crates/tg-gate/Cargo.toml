@@ -1,6 +1,6 @@
 [package]
 name = "tg-gate"
-description = "Passcode sign-in for the server and the setup page when they face the internet."
+description = "Passcode and authenticator sign-in for the server and the setup page when they face the internet."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,10 +9,16 @@ publish = false
 
 [dependencies]
 axum = { workspace = true, features = ["tokio"] }
+getrandom.workspace = true
 hmac.workspace = true
+sha1.workspace = true
 sha2.workspace = true
 subtle.workspace = true
+tg-core.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

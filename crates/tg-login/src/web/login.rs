@@ -242,7 +242,7 @@ async fn set_step(app: &App, id: u64, step: Step) {
 }
 
 /// The QR cells of `url`, row by row.
-fn qr_modules(url: &str) -> Option<(usize, String)> {
+pub(super) fn qr_modules(url: &str) -> Option<(usize, String)> {
     let code = qrcode::QrCode::with_error_correction_level(url, qrcode::EcLevel::Q).ok()?;
     let size = code.width();
     let modules = code

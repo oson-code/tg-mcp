@@ -36,5 +36,9 @@ Created .env. Keep these two passcodes in your password manager:
   Setup passcode (opens https://$domain/):         $web
   App passcode   (connects AI apps to /mcp):       $app
 
+The first time you open the setup page you connect an authenticator app, such as Google
+Authenticator. From then on both passcodes need a code from it as well. Write down the backup
+codes it shows next: they let you in when the phone is lost.
+
 Next: docker compose up -d
 EOF

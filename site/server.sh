@@ -70,4 +70,6 @@ if [ "$started" = no ]; then
   say "Then run, in $(pwd): docker compose up -d"
   exit 1
 fi
-say "Running, from $(pwd). Open https://$domain/ and enter the setup passcode."
+say "Running, from $(pwd). Open https://$domain/ now, enter the setup passcode and"
+say "scan the QR code with an authenticator app, such as Google Authenticator."
+say "Write down the backup codes it shows next: they let you in when the phone is lost."

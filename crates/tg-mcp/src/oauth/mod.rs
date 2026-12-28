@@ -1,16 +1,18 @@
-//! Sign-in with a passcode for apps that connect over the internet.
+//! Sign-in with a passcode and an authenticator app, for apps that connect over the internet.
 //!
 //! Claude on the web, on phones and on the desktop connects to a remote MCP server through
 //! OAuth, so this is a small OAuth 2.1 authorization server for one user, built into the MCP
-//! server. The person who connects an app types the passcode on the page `/authorize` shows;
-//! the app then holds tokens of its own and never sees the passcode.
+//! server. The person who connects an app types the passcode and a code on the page
+//! `/authorize` shows; the app then holds tokens of its own and never sees either. Until an
+//! authenticator app is set up (on the setup page, or with `telegram-mcp-login --authenticator`),
+//! no app can be connected.
 //!
 //! | Route | Purpose |
 //! |---|---|
 //! | `/.well-known/oauth-protected-resource[/mcp]` | Names this server as its own sign-in server (RFC 9728) |
 //! | `/.well-known/oauth-authorization-server[/mcp]` | Describes the routes below (RFC 8414) |
 //! | `/register` | Registers an app (RFC 7591, see [`clients`]) |
-//! | `/authorize` | Asks for the passcode and answers with a code (PKCE with S256 is required) |
+//! | `/authorize` | Asks for the passcode and the code of the authenticator app, and answers with a code (PKCE with S256 is required) |
 //! | `/token` | Exchanges a code or a refresh token for new tokens (see [`grants`]) |
 //! | `/revoke` | Ends a sign-in (RFC 7009) |
 
@@ -34,9 +36,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
-use tg_gate::page::{self, PASSCODE_FIELD, Refusal, SignIn};
-use tg_gate::{Passcode, PublicUrl, Throttle, client_ip};
+use tg_gate::page::{self, CODE_FIELD, PASSCODE_FIELD, Refusal, Second, SignIn};
+use tg_gate::{Answer, Authenticator, Door, Key, Passcode, PublicUrl, Seal, Throttle, client_ip};
 use url::Url;
+use zeroize::Zeroizing;
 
 use clients::Client;
 pub use clients::RedirectRules;
@@ -57,6 +60,8 @@ pub struct OauthSettings {
     pub public_url: PublicUrl,
     /// What the owner types to connect an app.
     pub passcode: Passcode,
+    /// The state folder, where the authenticator is kept.
+    pub state_dir: PathBuf,
     /// Where answers may be sent.
     pub redirects: RedirectRules,
     /// Believe the client address the reverse proxy reports.
@@ -74,6 +79,8 @@ struct Code {
     app: String,
     redirect: String,
     challenge: String,
+    /// What the sign-in is bound to.
+    seal: Seal,
     made: Instant,
 }
 
@@ -84,6 +91,7 @@ pub struct Oauth {
     resource: String,
     challenge: HeaderValue,
     grants: Arc<Grants>,
+    authenticator: Arc<Authenticator>,
     throttle: Throttle,
     /// By the digest of the code.
     codes: Mutex<HashMap<String, Code>>,
@@ -148,6 +156,15 @@ fn out_of_order(e: getrandom::Error) -> Response {
     )
 }
 
+/// The page for when the files of the authenticator cannot be used.
+fn unusable() -> Response {
+    page::message(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Signing in does not work right now",
+        "The server cannot use its authenticator key. Its log says why.",
+    )
+}
+
 /// Sends the browser on to the app. `303` makes it a `GET`, so the passcode form is not sent
 /// along.
 fn send_on(to: &Url) -> Response {
@@ -166,10 +183,11 @@ fn send_on(to: &Url) -> Response {
 }
 
 impl Oauth {
-    /// Reads the saved sign-ins.
+    /// Reads the saved sign-ins. In a state folder that was restored from a copy they are over.
     ///
     /// # Errors
-    /// The start-up message when the system has no random numbers.
+    /// The start-up message when the state folder cannot be used or the system has no random
+    /// numbers.
     pub fn open(settings: OauthSettings) -> Result<Self, String> {
         let grants = Grants::open(settings.file.clone(), &settings.passcode, settings.idle)
             .map_err(|e| format!("No random numbers are available for the sign-in: {e}"))?;
@@ -177,10 +195,31 @@ impl Oauth {
             .public_url
             .join("/.well-known/oauth-protected-resource/mcp");
         let challenge = format!("Bearer resource_metadata=\"{metadata}\", scope=\"{SCOPE}\"");
+        let authenticator = Authenticator::open(settings.state_dir.clone(), Door::Apps);
+        let folder = settings.state_dir.display();
+        let restored = authenticator
+            .end_if_restored()
+            .map_err(|e| format!("The state folder {folder} cannot be used: {e}"))?;
+        if restored {
+            tracing::warn!(
+                "the state folder was restored from a copy, so apps and browsers must sign in \
+                 again; the authenticator is the one of the copy"
+            );
+        }
+        if let Ok(seal) = authenticator.seal() {
+            grants.drop_ended(&seal);
+        }
+        if matches!(authenticator.key(), Ok(None)) {
+            tracing::warn!(
+                "no authenticator app is set up, so no app can be connected: open the setup page \
+                 now, or run `telegram-mcp-login --authenticator`"
+            );
+        }
         Ok(Self {
             resource: settings.public_url.join("/mcp"),
             challenge: HeaderValue::from_str(&challenge).map_err(|e| e.to_string())?,
             grants: Arc::new(grants),
+            authenticator: Arc::new(authenticator),
             throttle: Throttle::default(),
             codes: Mutex::default(),
             settings,
@@ -189,12 +228,45 @@ impl Oauth {
 
     /// Whether `token` is an access token that works now.
     pub(crate) fn accepts(&self, token: &[u8]) -> bool {
-        std::str::from_utf8(token).is_ok_and(|t| self.grants.accepts(t, unix_now()))
+        let Ok(token) = std::str::from_utf8(token) else {
+            return false;
+        };
+        match self.authenticator.seal() {
+            Ok(seal) => self.grants.accepts(token, &seal, unix_now()),
+            Err(e) => {
+                tracing::error!("no app can use this server: {e}");
+                false
+            }
+        }
     }
 
     /// The `WWW-Authenticate` value that tells apps where to sign in.
     pub(crate) fn challenge(&self) -> HeaderValue {
         self.challenge.clone()
+    }
+
+    /// The key codes are checked with, or the page that says why no app can be connected.
+    fn key(&self) -> Result<Key, Response> {
+        match self.authenticator.key() {
+            Ok(Some(key)) => Ok(key),
+            Ok(None) => Err(page::message(
+                StatusCode::FORBIDDEN,
+                "Set up your authenticator app first",
+                &format!(
+                    "Open {}/ and sign in there; it shows what to do. Then connect this app \
+                     again. Without that page, run telegram-mcp-login --authenticator on the \
+                     server.",
+                    self.issuer()
+                ),
+            )),
+            Err(e) => {
+                tracing::error!(
+                    "no app can sign in: {e}. `telegram-mcp-login --authenticator` sets up a new \
+                     one"
+                );
+                Err(unusable())
+            }
+        }
     }
 
     fn issuer(&self) -> &str {
@@ -281,7 +353,12 @@ impl Oauth {
     }
 
     /// Keeps a new code for `asked` and returns it.
-    fn make_code(&self, asked: &Asked, now: Instant) -> Result<String, getrandom::Error> {
+    fn make_code(
+        &self,
+        asked: &Asked,
+        seal: Seal,
+        now: Instant,
+    ) -> Result<String, getrandom::Error> {
         let code = random_text("tgx_")?;
         let mut codes = self.codes.lock().unwrap_or_else(PoisonError::into_inner);
         codes.retain(|_, c| now.saturating_duration_since(c.made) < CODE_LIFE);
@@ -295,6 +372,7 @@ impl Oauth {
                 app: asked.client.name.clone(),
                 redirect: asked.redirect_text.clone(),
                 challenge: asked.challenge.clone(),
+                seal,
                 made: now,
             },
         );
@@ -321,11 +399,11 @@ impl Oauth {
     }
 }
 
-/// The page that asks for the passcode.
+/// The page that asks for the passcode and the code.
 fn ask(p: &Params, asked: &Asked, refusal: Option<Refusal>) -> Response {
     let hidden: Vec<(&str, &str)> = p
         .iter()
-        .filter(|(name, _)| name.as_str() != PASSCODE_FIELD)
+        .filter(|(name, _)| ![PASSCODE_FIELD, CODE_FIELD].contains(&name.as_str()))
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
     let destination = clients::destination(&asked.redirect);
@@ -339,6 +417,7 @@ fn ask(p: &Params, asked: &Asked, refusal: Option<Refusal>) -> Response {
                 ("Access is sent to", &destination),
             ],
             label: "App passcode",
+            second: Second::App,
             button: "Connect",
             warning: "Go on only if you have just added this server to the app yourself. A link \
                       from someone else connects their account, and this page looks the same.",
@@ -469,7 +548,10 @@ async fn authorize_page(State(oauth): State<Arc<Oauth>>, request: Request) -> Re
         return repeated();
     };
     match oauth.check(&p) {
-        Ok(asked) => ask(&p, &asked, None),
+        Ok(asked) => match oauth.key() {
+            Ok(_) => ask(&p, &asked, None),
+            Err(response) => response,
+        },
         Err(response) => response,
     }
 }
@@ -491,20 +573,53 @@ async fn authorize(State(oauth): State<Arc<Oauth>>, request: Request) -> Respons
         Ok(asked) => asked,
         Err(response) => return response,
     };
+    let key = match oauth.key() {
+        Ok(key) => key,
+        Err(response) => return response,
+    };
     let now = Instant::now();
-    if let Err(wait) = oauth.throttle.attempt(ip, now) {
-        tracing::warn!(%ip, "too many wrong app passcodes");
-        return ask(&p, &asked, Some(Refusal::Wait(wait)));
+    if let Err(held) = oauth.throttle.attempt(ip, now) {
+        if held.first {
+            tracing::warn!(%ip, "too many wrong sign-ins of apps");
+        }
+        return ask(&p, &asked, Some(Refusal::Wait(held.wait)));
     }
-    let typed = p.get(PASSCODE_FIELD).map_or("", String::as_str);
-    if !oauth.settings.passcode.matches(typed) {
-        tracing::warn!(%ip, "wrong app passcode");
+    let typed = |name: &str| Zeroizing::new(p.get(name).cloned().unwrap_or_default());
+    let (passcode, code) = (typed(PASSCODE_FIELD), typed(CODE_FIELD));
+    let (authenticator, ours) = (
+        Arc::clone(&oauth.authenticator),
+        oauth.settings.passcode.clone(),
+    );
+    let done = blocking(move || {
+        let answer = authenticator.check(&key, &ours, &passcode, &code, unix_now());
+        (answer, authenticator.seal_with(&key))
+    })
+    .await;
+    let (answer, seal) = done.unzip();
+    // The page does not tell which one was wrong, but the owner should know.
+    match answer {
+        Some(Answer::Accepted) => {}
+        Some(Answer::WrongCode) => tracing::warn!(
+            %ip,
+            "right app passcode but wrong code; if this was not you, change TELEGRAM_MCP_PASSCODE"
+        ),
+        Some(Answer::Closed) => tracing::warn!(
+            %ip,
+            "too many wrong codes with the right app passcode: no app can be connected for a day, \
+             or until you change TELEGRAM_MCP_PASSCODE; if this was not you, somebody knows it"
+        ),
+        Some(Answer::WrongPasscode) | None => tracing::warn!(%ip, "wrong app passcode"),
+    }
+    if answer != Some(Answer::Accepted) {
         return ask(&p, &asked, Some(Refusal::Wrong));
     }
+    let Some(Ok(seal)) = seal else {
+        return unusable();
+    };
     oauth.throttle.succeeded(ip);
-    match oauth.make_code(&asked, now) {
+    match oauth.make_code(&asked, seal, now) {
         Ok(code) => {
-            tracing::info!(%ip, app = %asked.client.name.escape_debug(), "app passcode accepted");
+            tracing::info!(%ip, app = %asked.client.name.escape_debug(), "app passcode and code accepted");
             let mut to = asked.redirect.clone();
             to.query_pairs_mut().append_pair("code", &code);
             oauth.finish(to, asked.state.as_deref())
@@ -552,20 +667,40 @@ async fn token(State(oauth): State<Arc<Oauth>>, body: Bytes) -> Response {
             "resource must be the address of this MCP server",
         );
     }
+    let seal = match oauth.authenticator.seal() {
+        Ok(seal) => seal,
+        Err(e) => {
+            tracing::error!("no app can sign in: {e}");
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                "The server cannot check sign-ins right now",
+            );
+        }
+    };
     let grants = Arc::clone(&oauth.grants);
     let done = match p.get("grant_type").map(String::as_str) {
         Some("authorization_code") => {
-            let Some(code) = oauth.take_code(&p, &client_id, Instant::now()) else {
+            // One that was ended while the app fetched its tokens is over as well.
+            let code = oauth
+                .take_code(&p, &client_id, Instant::now())
+                .filter(|code| code.seal == seal);
+            let Some(code) = code else {
                 return bad("invalid_grant", "The code is not valid (any more)");
             };
             tracing::info!(app = %code.app.escape_debug(), "app signed in");
-            blocking(move || grants.sign_in(&code.app, &client_id, unix_now()).map(Ok)).await
+            blocking(move || {
+                grants
+                    .sign_in(&code.app, &client_id, &seal, unix_now())
+                    .map(Ok)
+            })
+            .await
         }
         Some("refresh_token") => {
             let Some(token) = p.get("refresh_token").cloned() else {
                 return bad("invalid_request", "refresh_token is missing");
             };
-            blocking(move || grants.refresh(&token, &client_id, unix_now())).await
+            blocking(move || grants.refresh(&token, &client_id, &seal, unix_now())).await
         }
         _ => {
             return bad(

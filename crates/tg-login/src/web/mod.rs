@@ -246,6 +246,10 @@ async fn serve(env: Env, mode: Mode) -> ExitCode {
             "Serving the setup page of {} on {address}.",
             h.url().origin()
         );
+        if let Err(e) = h.start() {
+            println!("Error: {e}");
+            return ExitCode::FAILURE;
+        }
     }
     if let Mode::Local { open } = mode {
         let url = format!("http://127.0.0.1:{port}/#{token}");
@@ -1050,13 +1054,13 @@ async fn set_folders(State(app): State<Arc<App>>, Json(input): Json<FoldersIn>) 
         std::env::var(k).ok()
     })
     .map_err(Failure::bad)?;
-    if app.hosted.is_some() {
+    if let Some(hosted) = &app.hosted {
         let private: Vec<PathBuf> = [
             app.settings
                 .as_deref()
                 .and_then(Path::parent)
                 .map(Path::to_path_buf),
-            tg_core::userdirs::state_dir(|k| std::env::var(k).ok()),
+            Some(hosted.state_dir().to_path_buf()),
         ]
         .into_iter()
         .flatten()

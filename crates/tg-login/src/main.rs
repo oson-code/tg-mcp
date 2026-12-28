@@ -1,12 +1,13 @@
 //! `telegram-mcp-login`: logs in to Telegram interactively (QR code, phone code with two-step
 //! password, or bot token) and prints the session string to put in `.env`. With `--web` it
 //! serves a local setup page instead, and with `--serve` the same page on a server, behind a
-//! passcode.
+//! passcode and an authenticator app, which `--authenticator` sets up from the terminal.
 
 // This program is a terminal dialogue: printing to stdout and stderr is how it works.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
 mod args;
+mod authenticator;
 mod keychain;
 mod term;
 mod text;
@@ -481,6 +482,7 @@ fn main() -> ExitCode {
         Command::Serve { host, port } => {
             return web::run(Env::files(), web::Mode::Hosted { host, port });
         }
+        Command::Authenticator => return authenticator::run(&Env::files()),
         Command::Uninstall { yes } => return uninstall::run(yes),
         Command::Help(t) => {
             print!("{t}");

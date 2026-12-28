@@ -463,7 +463,7 @@
       size="small"
       onclick={finish}
       loading={finishing}
-      title={hosted ? 'Lock this page until the passcode is entered again' : 'Finish the setup'}
+      title={hosted ? 'Lock this page until you sign in again' : 'Finish the setup'}
     >
       {hosted ? 'Lock' : 'Finish'}
     </Button>
@@ -655,8 +655,8 @@
             {#snippet trailing()}<Copy size={20} />{/snippet}
           </ListItem>
           <p class="footnote">
-            Each app asks for the app passcode once, on a page of this server. It is not the
-            passcode that opens this page.
+            Each app asks once for the app passcode and a code from your authenticator app, on a page
+            of this server. It is not the passcode that opens this page.
           </p>
         </section>
 
@@ -669,7 +669,8 @@
               >.
             </li>
             <li>Choose Add, then Add custom connector.</li>
-            <li>Paste the server address and enter the app passcode when asked.</li>
+            <li>Paste the server address. When asked, enter the app passcode and the code from your
+              authenticator app.</li>
           </ol>
           <p class="footnote">
             The connector is then part of your Claude account, so it works on all your devices.

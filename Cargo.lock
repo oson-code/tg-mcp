@@ -2470,9 +2470,13 @@ name = "tg-gate"
 version = "0.6.0"
 dependencies = [
  "axum",
+ "getrandom 0.4.4",
  "hmac",
+ "sha1",
  "sha2 0.11.3",
  "subtle",
+ "tempfile",
+ "tg-core",
  "zeroize",
 ]
 
@@ -2500,6 +2504,7 @@ dependencies = [
  "tower",
  "tracing",
  "url",
+ "zeroize",
 ]
 
 [[package]]

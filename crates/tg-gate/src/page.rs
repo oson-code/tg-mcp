@@ -1,5 +1,6 @@
-//! The page that asks for a passcode. It is plain HTML without scripts, so its content security
-//! policy can forbid them altogether.
+//! The page that asks for a passcode and a code, the one that sets up the authenticator app that
+//! makes the codes, and the one that shows the backup codes. They are plain HTML without scripts,
+//! so their content security policy can forbid them altogether.
 
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -8,8 +9,19 @@ use axum::body::Body;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 
+use crate::BackupCodes;
+
 /// The form field that holds the passcode.
 pub const PASSCODE_FIELD: &str = "passcode";
+/// The form field that holds the code of the authenticator app, or a backup code.
+pub const CODE_FIELD: &str = "code";
+
+const WRONG_PASSCODE: &str = "That passcode is not right. Check it and try again.";
+/// Does not say which one was wrong: a thief would learn that the passcode is right.
+const WRONG_EITHER: &str = "The passcode or the code is not right. Each code works once, so wait for \
+                            the next one and try again.";
+const WRONG_BACKUP: &str = "The passcode or the backup code is not right. Each backup code works \
+                            once, and only until the authenticator app is replaced.";
 
 const STYLE: &str = "\
 :root{color-scheme:light dark;--bg:#f4f4f5;--card:#fff;--text:#000;--soft:#707579;--line:#dadce0;\
@@ -37,7 +49,28 @@ button:focus-visible{outline:2px solid var(--text);outline-offset:2px}\
 .error{margin:.625rem 0 0;color:var(--red)}\
 .warn{padding:.75rem 1rem;border-radius:.75rem;color:var(--text);\
 background:color-mix(in srgb,var(--red) 10%,transparent)}\
+input+label{margin-top:1rem}\
+.code{font-variant-numeric:tabular-nums;letter-spacing:.15em}\
+.qr{display:block;width:14rem;height:14rem;margin:0 auto 1.25rem;\
+border-radius:.75rem;background:#fff;color:#000}\
+.key{margin:0 0 1.25rem;padding:.75rem 1rem;border:1px solid var(--line);border-radius:.75rem;\
+color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;\
+user-select:all}\
+ul.key{list-style:none;font-size:1.125rem;line-height:1.75;text-align:center}\
+a{color:var(--blue)}\
 .note{margin:1.25rem 0 0;font-size:.875rem}";
+
+/// What is asked for next to the passcode.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Second {
+    /// Nothing: no authenticator app is set up yet.
+    #[default]
+    Nothing,
+    /// The code of the authenticator app.
+    App,
+    /// A backup code.
+    Backup,
+}
 
 /// What a sign-in page says.
 #[derive(Debug, Default)]
@@ -50,10 +83,14 @@ pub struct SignIn<'a> {
     pub facts: &'a [(&'a str, &'a str)],
     /// Label of the passcode field.
     pub label: &'a str,
+    /// What is asked for as well.
+    pub second: Second,
     /// Text of the button.
     pub button: &'a str,
     /// Small print under the form.
     pub note: &'a str,
+    /// Another way to sign in, under the form: text and address.
+    pub other: Option<(&'a str, &'a str)>,
     /// What to check before typing the passcode, above the field.
     pub warning: &'a str,
     /// Where the form is sent.
@@ -68,9 +105,9 @@ pub struct SignIn<'a> {
 /// Why the page is shown again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// The passcode was wrong.
+    /// The passcode or the code was wrong; the page does not say which.
     Wrong,
-    /// Too many wrong passcodes; the next one is accepted after this long.
+    /// Too many wrong sign-ins; the next one is accepted after this long.
     Wait(Duration),
 }
 
@@ -180,11 +217,31 @@ pub fn sign_in(page: &SignIn<'_>, refusal: Option<Refusal>) -> Response {
          type=\"password\" autocomplete=\"current-password\" required autofocus{described}>",
         escape(page.label)
     );
+    match page.second {
+        Second::Nothing => {}
+        Second::App => body.push_str(&code_input(false, refusal.is_some())),
+        Second::Backup => {
+            let _ = write!(
+                body,
+                "<label for=\"code\">Backup code</label><input id=\"code\" class=\"code\" \
+                 name=\"{CODE_FIELD}\" type=\"text\" autocomplete=\"off\" \
+                 autocapitalize=\"characters\" spellcheck=\"false\" maxlength=\"20\" \
+                 required{described}>"
+            );
+        }
+    }
     let (status, message) = match refusal {
         None => (StatusCode::OK, None),
         Some(Refusal::Wrong) => (
             StatusCode::UNAUTHORIZED,
-            Some("That passcode is not right. Check it and try again.".to_owned()),
+            Some(
+                match page.second {
+                    Second::Nothing => WRONG_PASSCODE,
+                    Second::App => WRONG_EITHER,
+                    Second::Backup => WRONG_BACKUP,
+                }
+                .to_owned(),
+            ),
         ),
         Some(Refusal::Wait(left)) => {
             let minutes = left.as_secs().div_ceil(60).max(1);
@@ -192,7 +249,7 @@ pub fn sign_in(page: &SignIn<'_>, refusal: Option<Refusal>) -> Response {
             (
                 StatusCode::TOO_MANY_REQUESTS,
                 Some(format!(
-                    "Too many wrong passcodes. Try again in {minutes} {unit}."
+                    "Too many wrong tries. Try again in {minutes} {unit}."
                 )),
             )
         }
@@ -208,6 +265,14 @@ pub fn sign_in(page: &SignIn<'_>, refusal: Option<Refusal>) -> Response {
     if !page.note.is_empty() {
         let _ = write!(body, "<p class=\"note\">{}</p>", escape(page.note));
     }
+    if let Some((text, address)) = page.other {
+        let _ = write!(
+            body,
+            "<p class=\"note\"><a href=\"{}\">{}</a></p>",
+            escape(address),
+            escape(text)
+        );
+    }
     let mut response = respond(status, document(page.title, &body), page.leads_to);
     if let Some(Refusal::Wait(left)) = refusal {
         response.headers_mut().insert(
@@ -216,6 +281,94 @@ pub fn sign_in(page: &SignIn<'_>, refusal: Option<Refusal>) -> Response {
         );
     }
     response
+}
+
+/// The field for the code of the authenticator app.
+fn code_input(first: bool, refused: bool) -> String {
+    let focus = if first { " autofocus" } else { "" };
+    let described = if refused {
+        " aria-invalid=\"true\" aria-describedby=\"error\""
+    } else {
+        ""
+    };
+    format!(
+        "<label for=\"code\">Code from your authenticator app</label><input id=\"code\" \
+         class=\"code\" name=\"{CODE_FIELD}\" type=\"text\" inputmode=\"numeric\" \
+         autocomplete=\"one-time-code\" pattern=\"[0-9 ]*\" maxlength=\"9\" \
+         required{focus}{described}>"
+    )
+}
+
+/// What the page that sets up the authenticator app shows.
+#[derive(Debug)]
+pub struct SetUp<'a> {
+    /// The QR code, as SVG made by this program: it is not escaped.
+    pub qr: &'a str,
+    /// The address in the QR code.
+    pub address: &'a str,
+    /// The key, for typing it.
+    pub key: &'a str,
+    /// Where the form is sent.
+    pub action: &'a str,
+}
+
+/// The page that sets up the authenticator app, with a reason after a wrong code.
+#[must_use]
+pub fn set_up(page: &SetUp<'_>, wrong: bool) -> Response {
+    let title = "Set up your authenticator app";
+    let mut key = String::new();
+    for (i, c) in page.key.chars().enumerate() {
+        if i > 0 && i % 4 == 0 {
+            key.push(' ');
+        }
+        key.push(c);
+    }
+    let error = if wrong {
+        "<p class=\"error\" id=\"error\" role=\"alert\">That code is not right. Type the one the \
+         app shows now. If you scanned an earlier code, delete that entry and scan this one. If it \
+         stays wrong, check the clocks of your phone and of the server.</p>"
+    } else {
+        ""
+    };
+    let body = format!(
+        "<h1>{title}</h1><p>From now on this server asks for a code from an app such as Google \
+         Authenticator, next to the passcode. Scan this with the app:</p>{}\
+         <p>On this phone? <a href=\"{}\">Open the app</a>, or type this key into it:</p>\
+         <p class=\"key\">{}</p><form method=\"post\" action=\"{}\">{}{error}\
+         <button>Turn on</button></form><p class=\"note\">Next you get backup codes, for \
+         when the phone is lost.</p>",
+        page.qr,
+        escape(page.address),
+        escape(&key),
+        escape(page.action),
+        code_input(true, wrong),
+    );
+    let status = if wrong {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::OK
+    };
+    respond(status, document(title, &body), None)
+}
+
+/// The page that shows new backup codes, until the form is sent to `action`.
+#[must_use]
+pub fn backup_codes(codes: &BackupCodes, action: &str) -> Response {
+    let title = "Keep your backup codes";
+    let mut list = String::new();
+    for code in codes.iter() {
+        let _ = write!(list, "<li>{}</li>", escape(code));
+    }
+    let body = format!(
+        "<h1>{title}</h1><p>If you lose your phone, the setup passcode and one of these codes let \
+         you set up a new one. That also signs out every app and browser.</p>\
+         <ul class=\"key\">{list}</ul>\
+         <p>Write them down on paper and keep them away from the passcode. They are not shown \
+         again. Each works once.</p>\
+         <form method=\"post\" action=\"{}\"><button>I wrote them down</button></form>",
+        escape(action)
+    );
+    respond(StatusCode::OK, document(title, &body), None)
 }
 
 /// A page that only says something, for requests that cannot go on.
@@ -254,8 +407,10 @@ mod tests {
             text: evil,
             facts: &[(evil, evil)],
             label: evil,
+            second: Second::App,
             button: evil,
             note: evil,
+            other: Some((evil, evil)),
             warning: evil,
             action: "/authorize",
             hidden: &[("state", evil)],
@@ -297,5 +452,21 @@ mod tests {
         assert_eq!(wait.headers()[header::RETRY_AFTER], "61");
         assert!(block(text(wait)).contains("Try again in 2 minutes."));
         assert_eq!(sign_in(&page, None).status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn backup_codes_are_shown_and_asked_for() {
+        let codes = BackupCodes::random().unwrap();
+        let html = block(text(backup_codes(&codes, "/authenticator")));
+        assert!(codes.iter().all(|code| html.contains(code)));
+        assert!(html.contains("action=\"/authenticator\""));
+        let page = SignIn {
+            second: Second::Backup,
+            other: Some(("Back", "/")),
+            ..SignIn::default()
+        };
+        let html = block(text(sign_in(&page, Some(Refusal::Wrong))));
+        assert!(html.contains("name=\"code\"") && !html.contains("inputmode"));
+        assert!(html.contains(WRONG_BACKUP) && html.contains("<a href=\"/\">Back</a>"));
     }
 }
