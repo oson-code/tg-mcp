@@ -2472,6 +2472,7 @@ dependencies = [
  "axum",
  "getrandom 0.4.4",
  "hmac",
+ "rustix",
  "sha1",
  "sha2 0.11.3",
  "subtle",

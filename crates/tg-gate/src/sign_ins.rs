@@ -64,26 +64,57 @@ fn random() -> io::Result<String> {
     Ok(hex(&bytes))
 }
 
-/// What a file has that a copy of it does not.
-fn origin(file: &std::fs::Metadata) -> String {
-    let made = file
-        .created()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|t| format!("made {}", t.as_nanos()));
+/// What a file has that a copy of it does not: the time it was made, or its number where that is
+/// not known or can be copied. A number can be given to a new file once the old one is deleted.
+fn origin(path: &Path) -> io::Result<String> {
+    #[cfg(target_os = "linux")]
+    if let Some(made) = made(path)? {
+        return Ok(format!("made {made}"));
+    }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt as _;
-        let number = format!("inode {}", file.ino());
-        // Elsewhere copies can keep the time.
-        if cfg!(target_os = "linux") {
-            made.unwrap_or(number)
-        } else {
-            number
-        }
+        number(path)
     }
     #[cfg(not(unix))]
-    made.unwrap_or_default()
+    {
+        let made = std::fs::metadata(path)?.created()?;
+        let made = made
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(io::Error::other)?;
+        Ok(format!("made {}", made.as_nanos()))
+    }
+}
+
+#[cfg(unix)]
+fn number(path: &Path) -> io::Result<String> {
+    use std::os::unix::fs::MetadataExt as _;
+    Ok(format!("inode {}", std::fs::metadata(path)?.ino()))
+}
+
+/// When the file was made, in nanoseconds since 1970, if the file system knows. The standard
+/// library cannot tell in the static builds.
+#[cfg(target_os = "linux")]
+fn made(path: &Path) -> io::Result<Option<i128>> {
+    use rustix::fs::{AtFlags, CWD, StatxFlags, statx};
+    let found = match statx(CWD, path, AtFlags::empty(), StatxFlags::BTIME) {
+        Ok(found) => found,
+        // Kernels before 4.11, and sandboxes that do not know the call.
+        Err(rustix::io::Errno::NOSYS | rustix::io::Errno::PERM) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let known = StatxFlags::from_bits_retain(found.stx_mask).contains(StatxFlags::BTIME);
+    let time = found.stx_btime;
+    Ok(known.then(|| i128::from(time.tv_sec) * 1_000_000_000 + i128::from(time.tv_nsec)))
+}
+
+/// Whether the file at `path` is the one that `then` was written about. The static builds of 0.7.0
+/// wrote its number, also where the time is known.
+fn is_same(path: &Path, then: &str) -> io::Result<bool> {
+    #[cfg(unix)]
+    if then.starts_with("inode ") {
+        return Ok(number(path)? == then);
+    }
+    Ok(origin(path)? == then)
 }
 
 /// What the file says about its origin, and the random value.
@@ -117,7 +148,7 @@ fn write(dir: &Path, value: &str) -> io::Result<()> {
     }
     let done = (|| {
         let mut file = options.open(&new)?;
-        let origin = origin(&file.metadata()?);
+        let origin = origin(&new)?;
         file.write_all(format!("{origin}\n{value}\n").as_bytes())?;
         file.sync_all()?;
         hand_over(dir, &new)?;
@@ -158,12 +189,17 @@ pub(crate) fn end_all(dir: &Path) -> io::Result<()> {
 pub(crate) fn end_if_restored(dir: &Path) -> io::Result<bool> {
     match read(dir) {
         Ok(None) => write(dir, NONE).map(|()| false),
-        Ok(Some((origin_then, _)))
-            if origin_then == origin(&std::fs::metadata(dir.join(FILE))?) =>
-        {
+        Ok(Some((then, value))) => {
+            let path = dir.join(FILE);
+            if !is_same(&path, &then)? {
+                return end_all(dir).map(|()| true);
+            }
+            if then != origin(&path)? {
+                // The time says more than the number that 0.7.0 wrote.
+                write(dir, value.as_deref().unwrap_or(NONE))?;
+            }
             Ok(false)
         }
-        Ok(Some(_)) => end_all(dir).map(|()| true),
         // Which sign-ins ended is not known any more.
         Err(e) if e.kind() == io::ErrorKind::InvalidData => end_all(dir).map(|()| true),
         Err(e) => Err(e),
@@ -209,6 +245,44 @@ mod tests {
         assert_ne!(epoch(again.path()).unwrap(), first);
         // Nothing but the file itself is left behind.
         assert_eq!(std::fs::read_dir(&state).unwrap().count(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_new_file_with_an_old_number_is_not_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        // File systems give the number of a deleted file to one of the next.
+        for _ in 0..50 {
+            write(dir.path(), NONE).unwrap();
+            let before = origin(&path).unwrap();
+            assert!(before.starts_with("made "), "{before}");
+            let text = std::fs::read(&path).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            std::fs::write(&path, text).unwrap();
+            assert_ne!(origin(&path).unwrap(), before);
+            assert!(end_if_restored(dir.path()).unwrap());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_the_static_builds_of_0_7_0_wrote_still_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(&path, "").unwrap();
+        for value in ["-", "abc"] {
+            let old = format!("{}\n{value}\n", number(&path).unwrap());
+            std::fs::write(&path, old).unwrap();
+            assert!(
+                !end_if_restored(dir.path()).unwrap(),
+                "an update ends nothing"
+            );
+            assert_eq!(epoch(dir.path()).unwrap().as_deref().unwrap_or(NONE), value);
+            assert!(!end_if_restored(dir.path()).unwrap());
+        }
+        std::fs::write(&path, "inode 1\n-\n").unwrap();
+        assert!(end_if_restored(dir.path()).unwrap());
     }
 
     #[test]

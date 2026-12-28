@@ -3,6 +3,14 @@
 This project is based on [telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs).
 Versions up to 0.4.0 are releases of that project.
 
+## 0.7.1 - 2026-12-28
+
+### Fixed
+
+- The static Linux builds (`*-linux-musl`) could miss that the state folder was restored from a copy
+  on the same disk, and then did not sign every app and browser out. The Docker image was not
+  affected.
+
 ## 0.7.0 - 2026-12-28
 
 Signing in to a server now takes a passcode and your phone.
