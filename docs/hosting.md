@@ -7,8 +7,8 @@ What runs on the server:
 
 | Address | What it is | Opens with |
 |---|---|---|
-| `https://DOMAIN/` | The setup page: your messages, Telegram login, allowed chats, folders | the **setup passcode** |
-| `https://DOMAIN/mcp` | The MCP server, for AI apps | the **app passcode**, once per app |
+| `https://DOMAIN/` | The setup page: your messages, Telegram login, allowed chats, folders | the **setup passcode** and a code from your authenticator app |
+| `https://DOMAIN/mcp` | The MCP server, for AI apps | the **app passcode** and a code, once per app |
 
 The passcodes must be different. An app that is connected can use the Telegram tools; it cannot
 open the setup page, so it cannot log in to another account or allow itself more chats.
@@ -18,7 +18,9 @@ open the setup page, so it cannot log in to another account or allow itself more
 - A Linux server (x86_64 or ARM64) with Docker and its Compose plugin.
 - A domain name whose DNS record points at the server, such as `tg.example.com`. Add only an A
   record (IPv4): Docker hides the addresses of IPv6 visitors, so they would share one limit on
-  wrong passcodes.
+  wrong sign-ins.
+- An authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, Aegis
+  or a password manager that shows codes.
 - Ports 80 and 443 reachable from the internet. If something already uses them, read
   [Behind a proxy you already run](#behind-a-proxy-you-already-run).
 - An API ID and hash from [my.telegram.org](https://my.telegram.org/apps). They are free, and you
@@ -49,8 +51,13 @@ passcodes that are printed once. Keep them in a password manager. The image,
 `ghcr.io/oson-code/tg-mcp`, is downloaded ready to run. Then:
 
 1. Open `https://tg.example.com/` and enter the **setup passcode**.
-2. Enter your API ID and hash, and log in by QR code or phone number.
-3. Choose the chats the assistant may use, on the **Access** tab. The server loads what you save
+2. Scan the QR code with your authenticator app and type the code it shows. Do this right after the
+   installation: until then the passcode alone is enough to set up an authenticator and use the
+   page. From now on every sign-in needs both.
+3. Write down the five backup codes the page shows next. They let you in when the phone is lost, and
+   they are shown only once.
+4. Enter your API ID and hash, and log in to Telegram by QR code or phone number.
+5. Choose the chats the assistant may use, on the **Access** tab. The server loads what you save
    within a few seconds.
 
 The **Messages** tab is Telegram for yourself, in any browser: read, write, and send and download
@@ -59,10 +66,10 @@ files.
 ## Connect AI apps
 
 **Claude on the web, desktop and phone.** Open
-[claude.ai/customize/connectors](https://claude.ai/customize/connectors), choose **Add**, **Add custom
-connector**, and paste `https://tg.example.com/mcp`. Your server opens a page that asks for the
-**app passcode**. After that the connector is part of your Claude account. Claude's free plan
-allows one custom connector.
+[claude.ai/customize/connectors](https://claude.ai/customize/connectors), choose **Add**, **Add
+custom connector**, and paste `https://tg.example.com/mcp`. Your server opens a page that asks for
+the **app passcode** and a code from your authenticator app. After that the connector is part of
+your Claude account. Claude's free plan allows one custom connector.
 
 **Claude Code.** Add the server, then run `/mcp`, choose `telegram` and sign in:
 
@@ -77,8 +84,9 @@ places it knows: Claude, and apps on your own computer. Add the host name of any
 `TELEGRAM_MCP_OAUTH_REDIRECTS` in `.env`, or its scheme with a colon for an app that opens through
 its own link type (`chatgpt.com,cursor:`), and run `docker compose up -d`.
 
-**Scripts** that cannot open a browser use a fixed token. Set `TELEGRAM_MCP_HTTP_TOKEN` in `.env`
-to the output of `openssl rand -hex 32` and send it as `Authorization: Bearer <token>`.
+**Scripts** that cannot open a browser use a fixed token. Set `TELEGRAM_MCP_HTTP_TOKEN` in `.env` to
+the output of `openssl rand -hex 32` and send it as `Authorization: Bearer <token>`. The token works
+without a code, so leave it empty unless you need it.
 
 ## Files
 
@@ -104,7 +112,7 @@ The proxy must:
 
 - serve HTTPS for the domain;
 - pass the `Host` header on unchanged;
-- add the client's address to `X-Forwarded-For`, because wrong passcodes are counted per address.
+- add the client's address to `X-Forwarded-For`, because wrong sign-ins are counted per address.
   The programs use the last entry, the one your proxy added;
 - not buffer answers from either port;
 - let through uploads of up to 2 GB to port 8766 without storing them first, for files you send on
@@ -145,25 +153,39 @@ For a Caddy of your own, copy the routes from [`deploy/Caddyfile`](https://githu
 replace `mcp:8765` and `web:8766` with `127.0.0.1:8765` and `127.0.0.1:8766`.
 
 If Cloudflare's proxy (the orange cloud) is in front as well, all visitors share Cloudflare's
-addresses, so five wrong passcodes make other visitors wait too. A DNS-only record avoids that.
+addresses, so five wrong sign-ins make other visitors wait too. A DNS-only record avoids that.
 
 ## How it is protected
 
-- **Nothing of your account is shown without a passcode.** Visitors see the page that asks for it,
+- **Signing in takes two things: a passcode and your phone.** The code from your authenticator app
+  changes every 30 seconds and works once at each of the two addresses, so a stolen passcode is not
+  enough. If only one of the two is right, the page does not say which. The log does: "Right setup
+  passcode but wrong code" means that somebody may know your passcode, so change it.
+- **Nothing of your account is shown before that.** Visitors see the page that asks for both,
   and the sign-in addresses that apps need to find it. The one exception is a download or upload
   link that an app asked for: whoever has the link can use it for an hour.
-- **The setup passcode opens your whole account.** Whoever has it can read and write in every chat on
-  the **Messages** tab, not only in the ones the assistant may use. Keep it to yourself; apps never
-  need it.
-- **Guessing is slow.** After 5 wrong passcodes an address waits up to 15 minutes, and after 100 in
+- **The setup page opens your whole account.** Whoever signs in there can read and write in every
+  chat on the **Messages** tab, not only in the ones the assistant may use. Keep its passcode to
+  yourself; apps never need it.
+- **Codes cannot be guessed with a stolen passcode.** After 10 wrong codes with the right passcode
+  in a day no code is accepted for the rest of it, not even yours, and the log says so. Change the
+  passcode, or use a backup code, to get in at once.
+- **A lost phone signs everything out.** When the authenticator is replaced or a backup code is used,
+  every app and every browser has to sign in again. The server stays logged in to
+  Telegram: that login is on your server, not on the phone. The fixed token
+  (`TELEGRAM_MCP_HTTP_TOKEN`) is not a sign-in; change it yourself if it may have leaked.
+- **So does a restored backup.** The server notices at the start that its data was copied back, and
+  ends every sign-in of that time.
+- **Guessing is slow.** After 5 wrong tries an address waits up to 15 minutes, and after 100 in
   an hour from anywhere, everybody new waits. Apps and browsers that are signed in are not affected,
-  nor are addresses that entered the right passcode since the last restart. If somebody keeps using
+  nor are addresses that signed in since the last restart. If somebody keeps using
   up the limit, `docker compose restart` starts the count again.
 - **Each app has its own access.** It is an OAuth 2.1 sign-in with PKCE. Access lasts an hour and is
   renewed; a sign-in that is not used for 30 days ends (`TELEGRAM_MCP_SIGN_IN_DAYS`). If a
   renewal key is used again more than 30 seconds after it was replaced, that app is signed out. The server stores only hashes of the keys.
 <!-- TODO(assumption A-004): see ASSUMPTIONS.md -->
-- **The setup page stays open for 12 hours** in a browser, or until you press **Lock this page**.
+- **The setup page stays open for 12 hours** in a browser, or until you press **Lock**, or until
+  every sign-in is ended.
 - **Login codes stay private.** Neither apps nor the **Messages** tab show the chat in which Telegram
   sends login codes, so nobody can use one to log in to your account elsewhere. Read them in the
   Telegram app.
@@ -173,8 +195,8 @@ addresses, so five wrong passcodes make other visitors wait too. A DNS-only reco
 
 Two things only you can do:
 
-- **Enter the app passcode only when you have just added the server to an app yourself.** A sign-in
-  link that someone sends you connects *their* app, and the page looks the same.
+- **Enter the app passcode and a code only when you have just added the server to an app yourself.**
+  A sign-in link that someone sends you connects *their* app, and the page looks the same.
 - **Turn on two-step verification in Telegram**, so that a login code alone is not enough to log in.
 
 ### When a message gives orders
@@ -213,12 +235,15 @@ To give apps less, set `TELEGRAM_EXPOSED_TOOLS=read-only` in `.env`; the
 
 | To | Do |
 |---|---|
-| Update | `docker compose pull && docker compose up -d` |
+| Update | `docker compose pull && docker compose up -d`. Coming from 0.6.0 or older, open the setup page right after it and set up your authenticator app |
 | Stay on one version | Set `TG_MCP_VERSION=0.6.0` in `.env`, then `docker compose up -d` |
 | Read the logs | `docker compose logs -f mcp web` |
-| Sign every app out | Change `TELEGRAM_MCP_PASSCODE` in `.env`, and `TELEGRAM_MCP_HTTP_TOKEN` if you use it, then `docker compose up -d` |
+| Sign every app and browser out | Replace the authenticator (below), or change `TELEGRAM_MCP_PASSCODE` in `.env`, and `TELEGRAM_MCP_HTTP_TOKEN` if you use it, then `docker compose up -d` |
+| Replace a lost phone | Open the setup page, choose **Lost your phone?** and enter a backup code. Without one: `docker compose run --rm web telegram-mcp-login --authenticator` |
+| Get new backup codes | The same command. It also replaces the authenticator and signs every app and browser out |
 | Close the setup page | `docker compose stop web`; `docker compose start web` opens it again |
-| Back up | Copy the `tg-mcp_data` volume somewhere private: it holds the Telegram session |
+| Back up | Copy the `tg-mcp_data` volume somewhere private: it holds the Telegram session and the key of the authenticator. Restoring a copy brings back the authenticator and the backup codes of that day, and signs every app and browser out |
+| Restore a snapshot of the whole machine, or a copy made with 0.6.0 or older | The server cannot notice these. Replace the authenticator afterwards, which signs everything out |
 | Remove everything | Remove the account on the setup page, which logs it out, then `docker compose down -v` |
 
 Run these in the `tg-mcp` folder.
@@ -236,6 +261,22 @@ This takes a few minutes and about 2 GB of memory.
 
 ## If something does not work
 
+- **The code is always wrong.** Codes depend on the time. Check that the phone and the server
+  (`date`) show the right one, and turn on the automatic time of both. A code also works only once:
+  wait for the next one. If you scanned more than one QR code, delete the older entries in the app.
+  If the log says "too many wrong codes", somebody has your passcode: change it.
+- **"Another browser was faster."** Somebody set up an authenticator app before you did. If that was
+  not you, change `TELEGRAM_MCP_WEB_PASSCODE` in `.env`, run `docker compose up -d`, replace the
+  authenticator (see below), and look at the devices in your Telegram settings.
+- **"Set up your authenticator app first."** Open the setup page and sign in there; it shows a QR
+  code to scan. Then connect the app again.
+- **The phone with the authenticator app is gone.** Open the setup page, choose **Lost your phone?**,
+  and enter the passcode and a backup code. Then scan the new QR code. Without a backup code, run
+  `docker compose run --rm web telegram-mcp-login --authenticator` in the `tg-mcp` folder. The old
+  phone stops working once the new one is set up. Connect your apps again: every sign-in was ended.
+- **All apps were signed out at once.** The authenticator was replaced, a backup code was used, or
+  the data was restored from a copy; `docker compose logs mcp web` says so. If it was none of your
+  doing, change both passcodes in `.env`.
 - **The browser shows a certificate error.** `docker compose logs caddy` says why. Usually the DNS
   record does not point at this server yet, or ports 80 and 443 are blocked.
 - **"Misdirected Request" (421).** The address in the browser is not the `DOMAIN` in `.env`, or your

@@ -3,6 +3,37 @@
 This project is based on [telegram-mcp-rs](https://github.com/IxtiyorXaitov/telegram-mcp-rs).
 Versions up to 0.4.0 are releases of that project.
 
+## 0.7.0 - 2026-12-28
+
+Signing in to a server now takes a passcode and your phone.
+
+### Security
+
+- The setup page and the sign-in of AI apps ask for a code from an authenticator app (Google
+  Authenticator or any other app for time-based codes) next to the passcode. A code changes every 30
+  seconds and works once for each of the two. If only one part is right, the page does not say
+  which, and the log warns the owner. After 10 wrong codes with the right passcode in a day no code
+  is accepted until the passcode or the authenticator is changed, or the day is over.
+- A lost phone signs everything out. Replacing the authenticator or using a backup code ends the
+  sign-in of every app and every browser. So does starting with a state folder that was restored
+  from a copy. The server stays logged in to Telegram.
+- **After the update, open your setup page right away.** It shows a QR code to scan; until that is
+  done the setup passcode alone is enough to set up an authenticator and use the page, as before,
+  and no new app can be connected. This first set-up signs no app out.
+
+### Added
+
+- Five backup codes, shown once when the authenticator is set up. On the setup page, the passcode
+  and one of them let the owner set up another phone.
+- `telegram-mcp-login --authenticator` sets up the authenticator from a terminal on the server, for
+  servers without the setup page, and replaces it when the phone and the backup codes are lost.
+
+### Changed
+
+- Somebody who keeps trying after too many wrong sign-ins fills one line of the log, not all of it.
+- A server with the passcode sign-in needs a folder for its state (`HOME` or `XDG_STATE_HOME`). The
+  Docker image has one.
+
 ## 0.6.0 - 2026-12-25
 
 Use Telegram in the setup page, files on a server without any setup, and the newest Telegram API.

@@ -6,7 +6,7 @@
 
 <p align="center">
   Your Telegram, in every AI app. Run it on your own server;<br>
-  Claude connects from anywhere, behind a passcode only you know.
+  Claude connects from anywhere, behind a passcode and a code from your phone.
 </p>
 
 <p align="center">
@@ -70,11 +70,12 @@ docker compose up -d
 
 The image is `ghcr.io/oson-code/tg-mcp`, for amd64 and arm64.
 
-1. Open `https://tg.example.com/`, enter the **setup passcode**, log in to Telegram and choose the
-   chats the assistant may use.
+1. Open `https://tg.example.com/`, enter the **setup passcode** and scan the QR code with an
+   authenticator app such as Google Authenticator. Write down the backup codes it shows. Then log in
+   to Telegram and choose the chats the assistant may use.
 2. In Claude, open [Connectors](https://claude.ai/customize/connectors), choose **Add**, **Add
-   custom connector**, and paste `https://tg.example.com/mcp`. Enter the **app passcode** when your
-   server asks for it. For Claude Code:
+   custom connector**, and paste `https://tg.example.com/mcp`. Enter the **app passcode** and
+   the code your authenticator app shows when your server asks for them. For Claude Code:
 
    ```sh
    claude mcp add --scope user --transport http telegram https://tg.example.com/mcp
@@ -290,7 +291,7 @@ The most used:
 | `TELEGRAM_PROXY_TYPE`, `TELEGRAM_PROXY_HOST`, `TELEGRAM_PROXY_PORT`, ... | SOCKS4/5, HTTP or MTProxy (fake-TLS `ee` secrets included) |
 | `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT` | `stdio` (default) or `http` |
 | `TELEGRAM_MCP_HTTP_TOKEN` | Bearer token for the HTTP transport |
-| `TELEGRAM_MCP_PUBLIC_URL`, `TELEGRAM_MCP_PASSCODE` | Sign-in with a passcode for the HTTP transport (this or the token is required to bind anything but localhost) |
+| `TELEGRAM_MCP_PUBLIC_URL`, `TELEGRAM_MCP_PASSCODE` | Sign-in with a passcode and an authenticator app for the HTTP transport (this or the token is required to bind anything but localhost) |
 | `TELEGRAM_EXPOSED_TOOLS` | Which tools are offered: `all` (default), `read-only`, or a list such as `none+get_me,list_chats` |
 | `TELEGRAM_ALLOWED_ROOTS` | Folders the file tools may read and write |
 | `TELEGRAM_TRANSCRIBE`, `TELEGRAM_TRANSCRIBE_ENGINE` | Voice transcription: off, on demand or automatic |
@@ -302,7 +303,10 @@ The most used:
 
 - **No one in between.** The server talks to Telegram's servers directly. There is no relay, no
   telemetry and no account with anyone else.
-- **Two passcodes on a server.** One opens the setup page, where you can use your whole Telegram
+- **A passcode and your phone.** On a server every sign-in takes a passcode and a code from your
+  authenticator app, so a stolen passcode is not enough. If you lose the phone, a backup code lets
+  you in and signs every app and browser out.
+- **Two passcodes.** One opens the setup page, where you can use your whole Telegram
   account, the other connects AI apps, and wrong ones are limited (see [how it is protected](docs/hosting.md#how-it-is-protected)).
 - **Your choice of chats.** The allow and block lists are enforced inside the server, before
   any request reaches Telegram, for reading as well as writing: a blocked chat cannot be read,
@@ -373,7 +377,7 @@ cargo test -p tg-client --test live_test_dc -- --ignored
 | `tg-client` | High-level client: entities, messages, dialogs, formatting |
 | `tg-auth` | Login flows |
 | `tg-core` | Policies, formatting, validation, flood gate, settings files |
-| `tg-gate` | Passcodes, attempt limits and the passcode page, for hosting |
+| `tg-gate` | Passcodes, authenticator codes, attempt limits and the sign-in page, for hosting |
 | `tg-mcp` | MCP server: catalog, validation, transports, app sign-in |
 | `tg-tools` | Tool handlers |
 | `telegram-mcp` | The server program |
