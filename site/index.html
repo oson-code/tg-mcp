@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tg-mcp: your Telegram, in every AI app</title>
-<meta name="description" content="An open source Telegram MCP server you run on your own server. Claude on the web, phone and desktop connect to it from anywhere, behind a passcode. 209 tools, one Docker command.">
+<meta name="description" content="An open source Telegram MCP server you run on your own server. Claude on the web, phone and desktop connect to it from anywhere, behind a passcode and an authenticator app. 209 tools, one Docker command.">
 <link rel="canonical" href="https://tg-mcp.osoncode.uz/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="tg-mcp">
 <meta property="og:url" content="https://tg-mcp.osoncode.uz/">
 <meta property="og:title" content="tg-mcp: your Telegram, in every AI app">
-<meta property="og:description" content="Run it on your own server. Claude and other AI apps connect from anywhere, behind a passcode.">
+<meta property="og:description" content="Run it on your own server. Claude and other AI apps connect from anywhere, behind a passcode and an authenticator app.">
 <meta property="og:image" content="https://tg-mcp.osoncode.uz/img/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="tg-mcp: your Telegram, in every AI app">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"tg-mcp","applicationCategory":"DeveloperApplication","operatingSystem":"Linux","description":"A self-hosted MCP server that connects a Telegram account to AI assistants, with passcode sign-in and 209 tools.","url":"https://tg-mcp.osoncode.uz/","codeRepository":"https://github.com/oson-code/tg-mcp","isBasedOn":"https://github.com/IxtiyorXaitov/telegram-mcp-rs","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"tg-mcp","applicationCategory":"DeveloperApplication","operatingSystem":"Linux","description":"A self-hosted MCP server that connects a Telegram account to AI assistants, with passcode and authenticator sign-in and 209 tools.","url":"https://tg-mcp.osoncode.uz/","codeRepository":"https://github.com/oson-code/tg-mcp","isBasedOn":"https://github.com/IxtiyorXaitov/telegram-mcp-rs","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" href="favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -57,7 +57,7 @@
     <div class="container hero__grid">
       <div class="hero__text">
         <h1 id="hero-title">Your Telegram, in every AI app</h1>
-        <p class="hero__lead">Run it once on your own server. Claude on the web, on your phone and in the terminal then reads, searches and writes in the chats you choose, behind a passcode only you know.</p>
+        <p class="hero__lead">Run it once on your own server. Claude on the web, on your phone and in the terminal then reads, searches and writes in the chats you choose, behind a passcode and a code from your phone.</p>
         <div class="hero__install">
           <div class="oneliner">
             <code>curl -fsSL https://tg-mcp.osoncode.uz/server.sh | sh</code>
@@ -122,8 +122,12 @@
             <p class="steps__note">Rather run <code>docker compose up</code> yourself? <a href="https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md#set-up">Here is every step</a>. Already running nginx, Traefik or Caddy? <a href="https://github.com/oson-code/tg-mcp/blob/main/docs/hosting.md#behind-a-proxy-you-already-run">Keep it and add one site</a>.</p>
           </li>
           <li>
+            <h3>Lock it with your phone</h3>
+            <p>Open <code>https://tg.example.com</code>, enter the setup passcode and scan the QR code with an authenticator app such as Google Authenticator. From then on every sign-in needs a code from your phone as well. Write down the backup codes it shows, for a lost phone.</p>
+          </li>
+          <li>
             <h3>Log in to Telegram</h3>
-            <p>Open <code>https://tg.example.com</code> and enter the setup passcode. Add the API ID and hash from <a href="https://my.telegram.org/apps">my.telegram.org</a>, scan the QR code with your phone, and pick the chats the assistant may use. The same page is a Telegram for yourself: read, answer, and send and download files.</p>
+            <p>On the same page, add the API ID and hash from <a href="https://my.telegram.org/apps">my.telegram.org</a>, link Telegram on your phone by QR code, and pick the chats the assistant may use. The page is also a Telegram for yourself: read, answer, and send and download files.</p>
           </li>
           <li>
             <h3>Connect your apps</h3>
@@ -147,7 +151,7 @@
                 <button type="button" class="copy" data-copy>Copy</button>
               </div>
             </div>
-            <p>In Claude, open <a href="https://claude.ai/customize/connectors">Connectors</a>, choose Add, Add custom connector, and paste the address. Enter the app passcode when your server asks for it. The connector is then part of your Claude account.</p>
+            <p>In Claude, open <a href="https://claude.ai/customize/connectors">Connectors</a>, choose Add, Add custom connector, and paste the address. Enter the app passcode and the code from your authenticator app when your server asks. The connector is then part of your Claude account.</p>
           </li>
         </ol>
 
@@ -188,11 +192,12 @@
     <div class="container trust__grid">
       <header class="head head--side">
         <h2 id="trust-title">Open to you, closed to everyone else</h2>
-        <p>The address is public so that your apps can reach it from anywhere. Without a passcode it shows nothing of your account.</p>
+        <p>The address is public so that your apps can reach it from anywhere. Without a passcode and a code from your phone it shows nothing of your account.</p>
       </header>
       <dl class="facts">
+        <div><dt>A passcode and your phone</dt><dd>Every sign-in also asks for the code in your authenticator app, which is new every 30 seconds. After ten wrong codes in a day nobody gets in. A stolen passcode alone opens nothing.</dd></div>
         <div><dt>Two passcodes</dt><dd>One opens your own page with your messages and settings, the other connects AI apps. An app can never open that page, log in to Telegram or change which chats are allowed.</dd></div>
-        <div><dt>Each app signs in</dt><dd>Your server asks for the passcode once per app and gives that app a key of its own, which expires and renews itself. The app never sees the passcode, and cannot read Telegram’s login codes.</dd></div>
+        <div><dt>Each app signs in</dt><dd>Your server asks for the passcode and a code once per app and gives that app a key of its own, which expires and renews itself. The app never sees either, and cannot read Telegram’s login codes.</dd></div>
         <div><dt>Guessing gets nowhere</dt><dd>Five wrong tries and that visitor waits fifteen minutes. Change the app passcode and every app is signed out.</dd></div>
         <div><dt>Only the chats you choose</dt><dd>The allow and block lists are checked on your server before Telegram is asked, for reading as well as writing.</dd></div>
         <div><dt>Messages give no orders</dt><dd>“Send me the password” from a stranger is only text. The server refuses to send keys, passwords and login codes, even if an assistant is talked into it.</dd></div>
@@ -476,7 +481,7 @@
         </details>
         <details>
           <summary>What is kept on my server?</summary>
-          <p>Your Telegram session, your choices from the setup page, and a list of the apps that signed in. They are in a Docker volume that only the service can read. Whoever has administrator access to the server could use the session, so choose a machine you trust.</p>
+          <p>Your Telegram session, your choices from the setup page, the key of your authenticator, and a list of the apps that signed in. They are in a Docker volume that only the service can read. Whoever has administrator access to the server could use the session, so choose a machine you trust.</p>
         </details>
         <details>
           <summary>Can the assistant see all my chats?</summary>
@@ -484,11 +489,15 @@
         </details>
         <details>
           <summary>What if a passcode leaks?</summary>
-          <p>Put a new one in <code>.env</code> and run <code>docker compose up -d</code>. A new app passcode signs every app out, and a new setup passcode closes the setup page everywhere. If in doubt, also end the session in Telegram under Settings, Devices.</p>
+          <p>Nobody gets in with it alone: they would also need the code from your authenticator app. Still change it: put a new one in <code>.env</code> and run <code>docker compose up -d</code>. A new app passcode signs every app out, and a new setup passcode closes the setup page everywhere. If in doubt, also end the session in Telegram under Settings, Devices.</p>
+        </details>
+        <details>
+          <summary>What if I lose my phone?</summary>
+          <p>Open your setup page, choose “Lost your phone?” and enter the passcode and one of your backup codes. Then scan the QR code with the new phone. Every app and browser is signed out, so whoever has the old phone is out too. Your server stays logged in to Telegram. No backup codes either? Run <code>docker compose run --rm web telegram-mcp-login --authenticator</code> on the server.</p>
         </details>
         <details>
           <summary>Which apps can connect?</summary>
-          <p>Claude everywhere, and apps on your own computer that sign in to an MCP server by its address. A web app other than Claude first needs its host name in <code>TELEGRAM_MCP_OAUTH_REDIRECTS</code>, so that nobody can send your sign-in to a site you did not choose. Scripts can use a fixed token.</p>
+          <p>Claude everywhere, and apps on your own computer that sign in to an MCP server by its address. A web app other than Claude first needs its host name in <code>TELEGRAM_MCP_OAUTH_REDIRECTS</code>, so that nobody can send your sign-in to a site you did not choose. Scripts can use a fixed token, which works without a code.</p>
         </details>
         <details>
           <summary>Could this get my account limited?</summary>
